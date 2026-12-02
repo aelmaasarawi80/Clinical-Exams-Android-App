@@ -17,6 +17,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _pinCtrl = TextEditingController();
   final _offlineNameCtrl = TextEditingController();
   bool _useOfflineMode = false;
+  String _offlineRole = 'assistant'; // 'assistant' or 'examiner'
   bool _isBusy = false;
   String? _error;
 
@@ -44,6 +45,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (_useOfflineMode) {
         await widget.controller.loginOfflineLocal(
           examinerName: _offlineNameCtrl.text,
+          role: _offlineRole,
         );
       } else {
         await widget.controller.loginOnlineOrCached(
@@ -266,17 +268,36 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ] else ...[
                         const Text(
-                          'Grade immediately offline on this device. You can connect Google Sheets & Drive sync anytime in Settings.',
+                          'Choose your role to grade or test offline. Role is pulled automatically from Google Sheets when signed in online.',
                           style: TextStyle(fontSize: 13, color: Color(0xFF475569)),
+                        ),
+                        const SizedBox(height: 10),
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(
+                              value: 'assistant',
+                              icon: Icon(Icons.badge_outlined),
+                              label: Text('Assistant Staff'),
+                            ),
+                            ButtonSegment(
+                              value: 'examiner',
+                              icon: Icon(Icons.verified_outlined),
+                              label: Text('Examiner'),
+                            ),
+                          ],
+                          selected: {_offlineRole},
+                          onSelectionChanged: (v) => setState(() => _offlineRole = v.first),
                         ),
                         const SizedBox(height: 12),
                         TextField(
                           controller: _offlineNameCtrl,
                           textCapitalization: TextCapitalization.words,
-                          decoration: const InputDecoration(
-                            labelText: 'Examiner Name',
+                          decoration: InputDecoration(
+                            labelText: _offlineRole == 'assistant'
+                                ? 'Assistant Staff Name'
+                                : 'Examiner Name',
                             hintText: 'e.g. Dr. Mohamed Ahmed',
-                            prefixIcon: Icon(Icons.person_outline),
+                            prefixIcon: const Icon(Icons.person_outline),
                           ),
                           onSubmitted: (_) => _submit(),
                         ),
@@ -309,7 +330,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               )
                             : Text(
-                                _useOfflineMode ? 'Start Grading Offline' : 'Sign In',
+                                _useOfflineMode ? 'Continue Offline' : 'Sign In',
                                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                               ),
                       ),

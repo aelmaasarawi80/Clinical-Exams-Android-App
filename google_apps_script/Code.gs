@@ -1,14 +1,15 @@
 /**
- * MSA University — Endodontics Clinical Grading Rubric Backend
+ * MSA University — Endodontics Clinical Grading Rubric Backend (v2)
  * Google Apps Script (Google Sheets + Google Drive)
+ *
+ * Staff Roles in `Staff` sheet (`role` column):
+ *   - assistant : Assistant Staff (starts exam, enters marks, picks Examiner, submits for approval)
+ *   - examiner  : Examiner (appears in Examiner & Diagnosis pickers, approves finished exams)
+ *   - admin     : Course Coordinator (full access + appears in Examiner & Diagnosis pickers)
  *
  * Deploy as Web App:
  *   Execute as: Me
  *   Who has access: Anyone
- *
- * Security:
- *   Set a Script Property named `API_SECRET` (Project Settings -> Script Properties),
- *   or update DEFAULT_API_SECRET below before deploying.
  */
 
 const DEFAULT_API_SECRET = 'MSA-ENDO-2026-CHANGE-ME';
@@ -39,6 +40,14 @@ const EXAM_HEADERS = [
   'unit',
   'exam_date',
   'status',
+  'exam_started_at',
+  'diagnosis_confirmed_by',
+  'assigned_examiner_name',
+  'assigned_examiner_email',
+  'assistant_staff_name',
+  'finished_at',
+  'approved_by',
+  'approved_at',
   'canal_count',
   'canal_labels',
   'access_score',
@@ -63,8 +72,7 @@ function getApiSecret_() {
 }
 
 /**
- * Run this once manually from the Apps Script editor if you want to pre-create
- * the Staff, Students, and Exams tabs and the Radiographs Drive folder.
+ * Run once manually from Apps Script editor to initialize or upgrade sheets & Drive folder.
  */
 function initializeWorkspace() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -72,9 +80,25 @@ function initializeWorkspace() {
   ensureSheet_(ss, SHEET_STUDENTS, STUDENT_HEADERS, false);
   const examsSheet = ensureSheet_(ss, SHEET_EXAMS, EXAM_HEADERS, false);
 
-  // Format numeric score columns in Exams sheet (columns L..Q => 12..17)
+  // Ensure score columns are formatted as 0.00
+  const headers = getSheetHeaders_(examsSheet);
+  const scoreCols = [
+    'access_score',
+    'cs_score',
+    'master_cone_score',
+    'obturation_score',
+    'infection_control_score',
+    'final_total',
+  ];
   if (examsSheet.getMaxRows() >= 2) {
-    examsSheet.getRange(2, 12, Math.max(1, examsSheet.getMaxRows() - 1), 6).setNumberFormat('0.00');
+    scoreCols.forEach((colName) => {
+      const idx = headers.indexOf(colName);
+      if (idx >= 0) {
+        examsSheet
+          .getRange(2, idx + 1, Math.max(1, examsSheet.getMaxRows() - 1), 1)
+          .setNumberFormat('0.00');
+      }
+    });
   }
 
   getOrCreateRootFolder_();
@@ -84,30 +108,60 @@ function initializeWorkspace() {
   };
 }
 
-function ensureSheet_(ss, name, headers, seedDefaultAdmin) {
+function getSheetHeaders_(sheet) {
+  if (sheet.getLastRow() === 0 || sheet.getLastColumn() === 0) return [];
+  return sheet
+    .getRange(1, 1, 1, sheet.getLastColumn())
+    .getValues()[0]
+    .map((h) => String(h || '').trim());
+}
+
+/**
+ * Ensures the sheet exists and contains all required headers.
+ * Safely appends any newly introduced headers to an existing sheet without breaking existing rows.
+ */
+function ensureSheet_(ss, name, expectedHeaders, seedDefaultStaff) {
   let sheet = ss.getSheetByName(name);
   if (!sheet) {
     sheet = ss.insertSheet(name);
   }
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(headers);
-    const headerRange = sheet.getRange(1, 1, 1, headers.length);
+    sheet.appendRow(expectedHeaders);
+    const headerRange = sheet.getRange(1, 1, 1, expectedHeaders.length);
     headerRange
       .setBackground('#0B2545')
       .setFontColor('#FFFFFF')
       .setFontWeight('bold');
     sheet.setFrozenRows(1);
-    sheet.autoResizeColumns(1, headers.length);
+    sheet.autoResizeColumns(1, expectedHeaders.length);
 
-    if (seedDefaultAdmin) {
+    if (seedDefaultStaff) {
       sheet.appendRow([
-        'STAFF-001',
-        'Course Coordinator',
-        'admin@msa.edu.eg',
+        'EXM-001',
+        'Dr. Example Examiner',
+        'examiner@msa.edu.eg',
         '1234',
-        'admin',
+        'examiner',
         'TRUE',
       ]);
+      sheet.appendRow([
+        'AST-001',
+        'Dr. Example Assistant',
+        'assistant@msa.edu.eg',
+        '1234',
+        'assistant',
+        'TRUE',
+      ]);
+    }
+  } else {
+    // Non-destructive upgrade: append any missing columns at the right
+    const currentHeaders = getSheetHeaders_(sheet);
+    const missing = expectedHeaders.filter((h) => currentHeaders.indexOf(h) === -1);
+    if (missing.length > 0) {
+      const startCol = currentHeaders.length + 1;
+      const range = sheet.getRange(1, startCol, 1, missing.length);
+      range.setValues([missing]);
+      range.setBackground('#0B2545').setFontColor('#FFFFFF').setFontWeight('bold');
     }
   }
   return sheet;
@@ -141,7 +195,7 @@ function doGet(e) {
   return jsonResponse_({
     ok: true,
     service: 'MSA Endodontics Clinical Rubric API',
-    version: '1.0.0',
+    version: '2.0.0',
     message: 'Use POST with action and api_secret.',
   });
 }
@@ -183,9 +237,17 @@ function doPost(e) {
   }
 }
 
-function readObjects_(sheet, headers) {
+function normalizeRole_(raw) {
+  const r = String(raw || '').trim().toLowerCase();
+  if (r.indexOf('assist') >= 0) return 'assistant';
+  if (r.indexOf('admin') >= 0 || r.indexOf('coord') >= 0) return 'admin';
+  return 'examiner';
+}
+
+function readObjectsDynamic_(sheet) {
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
+  const headers = getSheetHeaders_(sheet);
   const values = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
   return values
     .filter((row) => row.some((cell) => String(cell).trim() !== ''))
@@ -201,9 +263,9 @@ function readObjects_(sheet, headers) {
 function handlePing_() {
   const info = initializeWorkspace();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const staff = readObjects_(ss.getSheetByName(SHEET_STAFF), STAFF_HEADERS);
-  const students = readObjects_(ss.getSheetByName(SHEET_STUDENTS), STUDENT_HEADERS);
-  const exams = readObjects_(ss.getSheetByName(SHEET_EXAMS), EXAM_HEADERS);
+  const staff = readObjectsDynamic_(ss.getSheetByName(SHEET_STAFF));
+  const students = readObjectsDynamic_(ss.getSheetByName(SHEET_STUDENTS));
+  const exams = readObjectsDynamic_(ss.getSheetByName(SHEET_EXAMS));
   return {
     ok: true,
     spreadsheet_name: info.spreadsheetName,
@@ -223,7 +285,7 @@ function handleLogin_(payload) {
   }
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const staffList = readObjects_(ss.getSheetByName(SHEET_STAFF), STAFF_HEADERS);
+  const staffList = readObjectsDynamic_(ss.getSheetByName(SHEET_STAFF));
   const match = staffList.find((s) => {
     const rowEmail = String(s.email || '').trim().toLowerCase();
     const rowPin = String(s.pin || '').trim();
@@ -241,7 +303,7 @@ function handleLogin_(payload) {
       staff_id: String(match.staff_id || ''),
       name: String(match.name || ''),
       email: String(match.email || '').trim().toLowerCase(),
-      role: String(match.role || 'examiner').trim().toLowerCase(),
+      role: normalizeRole_(match.role),
     },
   };
 }
@@ -249,19 +311,29 @@ function handleLogin_(payload) {
 function handlePullAll_() {
   initializeWorkspace();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const students = readObjects_(ss.getSheetByName(SHEET_STUDENTS), STUDENT_HEADERS).map(
-    (s) => ({
-      student_id: String(s.student_id || '').trim(),
-      student_name: String(s.student_name || '').trim(),
-      semester: Number(s.semester) || 8,
-      course_code: String(s.course_code || '').trim(),
-      clinic: String(s.clinic || '').trim(),
-      unit: String(s.unit || '').trim(),
-      updated_at: String(s.updated_at || ''),
-    })
-  );
 
-  const exams = readObjects_(ss.getSheetByName(SHEET_EXAMS), EXAM_HEADERS).map((r) => ({
+  // Active staff directory (PINs are NEVER returned)
+  const staff = readObjectsDynamic_(ss.getSheetByName(SHEET_STAFF))
+    .filter((s) => String(s.active).trim().toUpperCase() !== 'FALSE')
+    .map((s) => ({
+      staff_id: String(s.staff_id || '').trim(),
+      name: String(s.name || '').trim(),
+      email: String(s.email || '').trim().toLowerCase(),
+      role: normalizeRole_(s.role),
+    }))
+    .filter((s) => s.name !== '');
+
+  const students = readObjectsDynamic_(ss.getSheetByName(SHEET_STUDENTS)).map((s) => ({
+    student_id: String(s.student_id || '').trim(),
+    student_name: String(s.student_name || '').trim(),
+    semester: Number(s.semester) || 8,
+    course_code: String(s.course_code || '').trim(),
+    clinic: String(s.clinic || '').trim(),
+    unit: String(s.unit || '').trim(),
+    updated_at: String(s.updated_at || ''),
+  }));
+
+  const exams = readObjectsDynamic_(ss.getSheetByName(SHEET_EXAMS)).map((r) => ({
     exam_id: String(r.exam_id || ''),
     student_id: String(r.student_id || ''),
     student_name: String(r.student_name || ''),
@@ -271,6 +343,14 @@ function handlePullAll_() {
     unit: String(r.unit || ''),
     exam_date: String(r.exam_date || ''),
     status: String(r.status || 'in_progress'),
+    exam_started_at: String(r.exam_started_at || ''),
+    diagnosis_confirmed_by: String(r.diagnosis_confirmed_by || ''),
+    assigned_examiner_name: String(r.assigned_examiner_name || ''),
+    assigned_examiner_email: String(r.assigned_examiner_email || ''),
+    assistant_staff_name: String(r.assistant_staff_name || ''),
+    finished_at: String(r.finished_at || ''),
+    approved_by: String(r.approved_by || ''),
+    approved_at: String(r.approved_at || ''),
     canal_count: Number(r.canal_count) || 1,
     canal_labels: String(r.canal_labels || ''),
     access_score: Number(r.access_score) || 0,
@@ -291,6 +371,7 @@ function handlePullAll_() {
 
   return {
     ok: true,
+    staff: staff,
     students: students,
     exams: exams,
     server_time: new Date().toISOString(),
@@ -305,7 +386,7 @@ function handleSyncStudents_(payload) {
     const incoming = Array.isArray(payload.students) ? payload.students : [];
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_STUDENTS);
-    const existing = readObjects_(sheet, STUDENT_HEADERS);
+    const existing = readObjectsDynamic_(sheet);
     const now = new Date().toISOString();
 
     const byKey = new Map();
@@ -331,21 +412,16 @@ function handleSyncStudents_(payload) {
       });
     });
 
-    const rows = Array.from(byKey.values()).map((s) => [
-      s.student_id,
-      s.student_name,
-      s.semester,
-      s.course_code,
-      s.clinic,
-      s.unit,
-      s.updated_at,
-    ]);
+    const headers = getSheetHeaders_(sheet);
+    const rows = Array.from(byKey.values()).map((s) =>
+      headers.map((h) => (s[h] !== undefined ? s[h] : ''))
+    );
 
     if (sheet.getLastRow() > 1) {
-      sheet.getRange(2, 1, sheet.getLastRow() - 1, STUDENT_HEADERS.length).clearContent();
+      sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).clearContent();
     }
     if (rows.length > 0) {
-      sheet.getRange(2, 1, rows.length, STUDENT_HEADERS.length).setValues(rows);
+      sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
     }
 
     return { ok: true, total_students: rows.length };
@@ -354,10 +430,6 @@ function handleSyncStudents_(payload) {
   }
 }
 
-/**
- * Merges two rubric JSON objects at the section level using step_audit timestamps
- * so two examiners grading different steps offline do not overwrite each other.
- */
 function mergeRubricJson_(existingJsonStr, incomingJsonStr) {
   try {
     const existing = JSON.parse(existingJsonStr || '{}');
@@ -370,8 +442,10 @@ function mergeRubricJson_(existingJsonStr, incomingJsonStr) {
     const sections = ['access', 'cleaningShaping', 'masterCone', 'obturation', 'infectionControl'];
 
     sections.forEach((sec) => {
-      const exTs = existing.stepAudit && existing.stepAudit[sec] ? existing.stepAudit[sec].updatedAt : '';
-      const inTs = incoming.stepAudit && incoming.stepAudit[sec] ? incoming.stepAudit[sec].updatedAt : '';
+      const exTs =
+        existing.stepAudit && existing.stepAudit[sec] ? existing.stepAudit[sec].updatedAt : '';
+      const inTs =
+        incoming.stepAudit && incoming.stepAudit[sec] ? incoming.stepAudit[sec].updatedAt : '';
       if (exTs && (!inTs || exTs > inTs)) {
         if (existing[sec] !== undefined) {
           merged[sec] = existing[sec];
@@ -383,7 +457,6 @@ function mergeRubricJson_(existingJsonStr, incomingJsonStr) {
     });
 
     merged.stepAudit = mergedAudit;
-    // Keep radiograph link if already present on server and incoming doesn't have one
     if (existing.radiographDriveUrl && !incoming.radiographDriveUrl) {
       merged.radiographDriveUrl = existing.radiographDriveUrl;
       merged.radiographFileId = existing.radiographFileId || '';
@@ -406,19 +479,21 @@ function handleUpsertExam_(payload) {
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_EXAMS);
+    const headers = getSheetHeaders_(sheet);
     const lastRow = sheet.getLastRow();
+    const examIdCol = headers.indexOf('exam_id') + 1;
 
     let targetRowIndex = -1;
     let existingRowObj = null;
 
-    if (lastRow >= 2) {
-      const idValues = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    if (lastRow >= 2 && examIdCol > 0) {
+      const idValues = sheet.getRange(2, examIdCol, lastRow - 1, 1).getValues();
       for (let i = 0; i < idValues.length; i++) {
         if (String(idValues[i][0]) === String(exam.exam_id)) {
           targetRowIndex = i + 2;
-          const rowValues = sheet.getRange(targetRowIndex, 1, 1, EXAM_HEADERS.length).getValues()[0];
+          const rowValues = sheet.getRange(targetRowIndex, 1, 1, headers.length).getValues()[0];
           existingRowObj = {};
-          EXAM_HEADERS.forEach((h, idx) => {
+          headers.forEach((h, idx) => {
             existingRowObj[h] = rowValues[idx];
           });
           break;
@@ -439,41 +514,49 @@ function handleUpsertExam_(payload) {
       }
     }
 
-    const rowArray = [
-      String(exam.exam_id || ''),
-      String(exam.student_id || ''),
-      String(exam.student_name || ''),
-      Number(exam.semester) || 8,
-      String(exam.course_code || ''),
-      String(exam.clinic || ''),
-      String(exam.unit || ''),
-      String(exam.exam_date || ''),
-      String(exam.status || 'in_progress'),
-      Number(exam.canal_count) || 1,
-      String(exam.canal_labels || ''),
-      Number(exam.access_score) || 0,
-      Number(exam.cs_score) || 0,
-      Number(exam.master_cone_score) || 0,
-      Number(exam.obturation_score) || 0,
-      Number(exam.infection_control_score) || 0,
-      Number(exam.final_total) || 0,
-      String(exam.deductions_summary || ''),
-      String(exam.examiners || ''),
-      String(exam.notes || ''),
-      radiographUrl,
-      radiographFileId,
-      String(exam.updated_at || new Date().toISOString()),
-      String(exam.updated_by || ''),
-      finalRubricJson,
-    ];
+    const rowMap = {
+      exam_id: String(exam.exam_id || ''),
+      student_id: String(exam.student_id || ''),
+      student_name: String(exam.student_name || ''),
+      semester: Number(exam.semester) || 8,
+      course_code: String(exam.course_code || ''),
+      clinic: String(exam.clinic || ''),
+      unit: String(exam.unit || ''),
+      exam_date: String(exam.exam_date || ''),
+      status: String(exam.status || 'in_progress'),
+      exam_started_at: String(exam.exam_started_at || ''),
+      diagnosis_confirmed_by: String(exam.diagnosis_confirmed_by || ''),
+      assigned_examiner_name: String(exam.assigned_examiner_name || ''),
+      assigned_examiner_email: String(exam.assigned_examiner_email || ''),
+      assistant_staff_name: String(exam.assistant_staff_name || ''),
+      finished_at: String(exam.finished_at || ''),
+      approved_by: String(exam.approved_by || ''),
+      approved_at: String(exam.approved_at || ''),
+      canal_count: Number(exam.canal_count) || 1,
+      canal_labels: String(exam.canal_labels || ''),
+      access_score: Number(exam.access_score) || 0,
+      cs_score: Number(exam.cs_score) || 0,
+      master_cone_score: Number(exam.master_cone_score) || 0,
+      obturation_score: Number(exam.obturation_score) || 0,
+      infection_control_score: Number(exam.infection_control_score) || 0,
+      final_total: Number(exam.final_total) || 0,
+      deductions_summary: String(exam.deductions_summary || ''),
+      examiners: String(exam.examiners || ''),
+      notes: String(exam.notes || ''),
+      radiograph_url: radiographUrl,
+      radiograph_file_id: radiographFileId,
+      updated_at: String(exam.updated_at || new Date().toISOString()),
+      updated_by: String(exam.updated_by || ''),
+      rubric_json: finalRubricJson,
+    };
+
+    const rowArray = headers.map((h) => (rowMap[h] !== undefined ? rowMap[h] : ''));
 
     if (targetRowIndex > 0) {
-      sheet.getRange(targetRowIndex, 1, 1, EXAM_HEADERS.length).setValues([rowArray]);
-      sheet.getRange(targetRowIndex, 12, 1, 6).setNumberFormat('0.00');
+      sheet.getRange(targetRowIndex, 1, 1, headers.length).setValues([rowArray]);
     } else {
       sheet.appendRow(rowArray);
-      const newRow = sheet.getLastRow();
-      sheet.getRange(newRow, 12, 1, 6).setNumberFormat('0.00');
+      targetRowIndex = sheet.getLastRow();
     }
 
     return {
@@ -512,14 +595,11 @@ function handleUploadRadiograph_(payload) {
 
     const folder = getOrCreateSemesterFolder_(semester);
 
-    // Trash previous radiograph file if replacing
     if (payload.old_file_id) {
       try {
         const oldFile = DriveApp.getFileById(String(payload.old_file_id));
         oldFile.setTrashed(true);
-      } catch (e) {
-        // Ignore if already deleted
-      }
+      } catch (e) {}
     }
 
     const decoded = Utilities.base64Decode(base64Data);
@@ -533,18 +613,21 @@ function handleUploadRadiograph_(payload) {
     const fileId = file.getId();
     const fileUrl = file.getUrl();
 
-    // Also update Exams sheet row if it already exists
     if (examId) {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const sheet = ss.getSheetByName(SHEET_EXAMS);
+      const headers = getSheetHeaders_(sheet);
+      const idCol = headers.indexOf('exam_id') + 1;
+      const urlCol = headers.indexOf('radiograph_url') + 1;
+      const fidCol = headers.indexOf('radiograph_file_id') + 1;
       const lastRow = sheet.getLastRow();
-      if (lastRow >= 2) {
-        const idValues = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      if (lastRow >= 2 && idCol > 0) {
+        const idValues = sheet.getRange(2, idCol, lastRow - 1, 1).getValues();
         for (let i = 0; i < idValues.length; i++) {
           if (String(idValues[i][0]) === examId) {
             const rowNum = i + 2;
-            sheet.getRange(rowNum, 21).setValue(fileUrl); // radiograph_url
-            sheet.getRange(rowNum, 22).setValue(fileId); // radiograph_file_id
+            if (urlCol > 0) sheet.getRange(rowNum, urlCol).setValue(fileUrl);
+            if (fidCol > 0) sheet.getRange(rowNum, fidCol).setValue(fileId);
             break;
           }
         }

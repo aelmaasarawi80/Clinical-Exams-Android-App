@@ -1,46 +1,35 @@
-# MSA Endodontics — Free Google Sheets & Drive Backend Setup (3 Minutes)
+# MSA Endodontics — Free Google Sheets & Drive Backend Setup (v2 — Roles & Approvals)
 
-This backend uses your free Google account (**Google Sheets** for live grades, staff accounts, and student rosters + **15 GB Google Drive** for case radiograph composite images). Zero servers, zero credit cards, zero monthly fees.
+This backend uses your free Google account (**Google Sheets** for live grades, staff roles, and student rosters + **15 GB Google Drive** for case radiograph composite images).
 
 ---
 
-## Step 1: Create the Master Google Sheet
-1. Go to [sheets.new](https://sheets.new) signed into the department Google account.
-2. Rename the spreadsheet to **`MSA Endodontics Clinical Exams`**.
+## Staff Roles (`Staff` Sheet)
+In the **`Staff`** tab, set the `role` column for each staff member to:
+- **`examiner`** — Appears in the **Examiner** picker (at Access Cavity) and **Diagnosis Confirmed By** picker, and sees a dedicated **Approvals** tab to review and approve finished exams assigned to them.
+- **`assistant`** — **Assistant Staff** who starts the exam (with timestamp + who confirmed diagnosis), enters all rubric marks, selects the Examiner during Access Cavity correction, attaches the case radiograph, and submits the exam for Examiner approval.
+- **`admin`** — Course Coordinator (same approval/picker privileges as Examiner + oversees all exams).
 
-## Step 2: Add the Apps Script Backend
-1. In the spreadsheet menu, click **Extensions → Apps Script**.
-2. Delete any default `myFunction` code in `Code.gs`.
-3. Copy and paste the full contents of [`Code.gs`](Code.gs) into the editor.
-4. Change `DEFAULT_API_SECRET` at the top (line 14) to your own secret phrase (for example: `MSA-ENDO-2026-SECRET`), OR set `API_SECRET` under **Project Settings (gear icon) → Script Properties**.
-5. Click **Save** (`Ctrl+S`).
+---
 
-## Step 3: Initialize Sheets & Permissions
-1. In the top toolbar dropdown, select **`initializeWorkspace`** and click **Run**.
-2. Google will ask for permissions ("Google hasn't verified this app"):
-   - Click **Review Permissions** → pick your Google account → **Advanced** → **Go to Untitled project (unsafe)** → **Allow**.
-3. Check your Google Sheet — you will now see three formatted tabs:
-   - **`Staff`** — Add your faculty members (`staff_id`, `name`, `email`, `pin`, `role`, `active`). A starter row (`admin@msa.edu.eg` / PIN `1234`) is pre-added so you can test immediately.
-   - **`Students`** — Paste your semester roster directly here, OR import a CSV/Excel file from inside the mobile app.
-   - **`Exams`** — Populated automatically as staff grade and sync exams! Includes direct clickable Google Drive links to each student's radiograph image.
-4. In Google Drive, a folder named **`MSA Endodontics Radiographs`** is created automatically (organized into `Semester 8`, `Semester 9`, `Semester 10` subfolders).
+## First-Time Setup (3 Minutes)
+*(Tip: If Chrome has multiple Google accounts signed in, open an **Incognito window** with only the single Google account that owns the sheet before clicking **Extensions → Apps Script**.)*
 
-## Step 4: Deploy as Web App
-1. Click **Deploy → New deployment** (top-right).
-2. Click the gear icon next to *Select type* and choose **Web app**.
-3. Configure:
-   - **Description:** `MSA Endodontics Rubric API v1`
+1. Go to [sheets.new](https://sheets.new) and name it **`MSA Endodontics Clinical Exams`**.
+2. Click **Extensions → Apps Script**, clear `Code.gs`, and paste the full contents of [`Code.gs`](Code.gs).
+3. Change `DEFAULT_API_SECRET` on line 16 to your department secret phrase and press **Save** (`Ctrl+S`).
+4. Select **`initializeWorkspace`** in the top toolbar dropdown and click **Run** (approve permissions once).
+   - Your spreadsheet will now have **`Staff`**, **`Students`**, and **`Exams`** tabs (with two starter rows in `Staff`: one `examiner` and one `assistant` so you can see the format).
+5. Click **Deploy → New deployment → Web app**:
    - **Execute as:** `Me`
-   - **Who has access:** `Anyone` *(access is still protected by your `API_SECRET` and staff email/PIN)*
-4. Click **Deploy** and copy the **Web app URL** (ends with `/exec`).
-
-## Step 5: Connect the Mobile App
-1. Open the **MSA Endodontics Rubric** app on Android (or iOS).
-2. Tap **Cloud Sync Settings** (on the Login screen or Settings tab).
-3. Paste the **Web app URL** and your **Department API Secret**, then tap **Test & Save Connection**.
-4. Staff members can now log in with their **Email + PIN** from the `Staff` tab!
+   - **Who has access:** `Anyone`
+6. Copy the **Web app URL** (`/exec`) and enter it with your **Department API Secret** in the mobile app.
 
 ---
 
-### Notes on Updating Later
-If you ever edit `Code.gs`, click **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy** so the same URL stays active for all staff devices.
+## Upgrading From v1 to v2 (If You Already Deployed Earlier)
+1. Open your existing Google Sheet → **Extensions → Apps Script**.
+2. Replace everything in `Code.gs` with the new [`Code.gs`](Code.gs) *(keep your same `DEFAULT_API_SECRET`!)*.
+3. Click **Save**, run **`initializeWorkspace`** once (it safely adds the new workflow columns to your existing `Exams` sheet without deleting any data).
+4. Click **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy** *(keeps the exact same URL for all phones!)*.
+5. In the **`Staff`** tab, set each staff member's `role` column to **`assistant`** or **`examiner`**.

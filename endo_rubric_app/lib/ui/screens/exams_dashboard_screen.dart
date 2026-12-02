@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../data/roster_export_service.dart';
 import '../../models/rubric_exam.dart';
@@ -18,7 +19,7 @@ class ExamsDashboardScreen extends StatefulWidget {
 
 class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
   int? _semesterFilter; // null = All, or 8, 9, 10
-  String _statusFilter = 'all'; // 'all' | 'in_progress' | 'completed'
+  String _statusFilter = 'all'; // 'all' | 'in_progress' | 'pending_approval' | 'approved'
   final _searchCtrl = TextEditingController();
 
   @override
@@ -31,13 +32,18 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
     final q = _searchCtrl.text.trim().toLowerCase();
     return widget.controller.exams.where((e) {
       if (_semesterFilter != null && e.semester != _semesterFilter) return false;
-      if (_statusFilter == 'in_progress' && e.isCompleted) return false;
-      if (_statusFilter == 'completed' && !e.isCompleted) return false;
+      if (_statusFilter == 'in_progress' && (e.isPendingApproval || e.isApproved)) {
+        return false;
+      }
+      if (_statusFilter == 'pending_approval' && !e.isPendingApproval) return false;
+      if (_statusFilter == 'approved' && !e.isApproved) return false;
       if (q.isNotEmpty) {
         final match = e.studentName.toLowerCase().contains(q) ||
             e.studentId.toLowerCase().contains(q) ||
             e.courseCode.toLowerCase().contains(q) ||
-            e.clinic.toLowerCase().contains(q);
+            e.clinic.toLowerCase().contains(q) ||
+            e.assignedExaminerName.toLowerCase().contains(q) ||
+            e.assistantStaffName.toLowerCase().contains(q);
         if (!match) return false;
       }
       return true;
@@ -63,25 +69,14 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
           builder: (_) => ExamGradingScreen(
             controller: widget.controller,
             initialExam: created,
+            initialStep: created.isExamStarted ? 1 : 0,
           ),
         ),
       );
     }
   }
 
-  Rect _shareOriginRect(BuildContext btnContext) {
-    final box = btnContext.findRenderObject() as RenderBox?;
-    if (box != null && box.hasSize && box.size.width > 0 && box.size.height > 0) {
-      return box.localToGlobal(Offset.zero) & box.size;
-    }
-    final size = MediaQuery.sizeOf(context);
-    return Rect.fromLTWH(size.width - 64, 56, 40, 40);
-  }
-
-  Future<void> _exportFiltered({
-    required bool asExcel,
-    required Rect shareOrigin,
-  }) async {
+  Future<void> _exportFiltered({required bool asExcel}) async {
     final list = _filteredExams;
     if (list.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -92,17 +87,9 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
     final label = _semesterFilter != null ? 'Sem$_semesterFilter' : 'AllSemesters';
     try {
       if (asExcel) {
-        await RosterExportService.exportAndShareExcel(
-          exams: list,
-          label: label,
-          sharePositionOrigin: shareOrigin,
-        );
+        await RosterExportService.exportAndShareExcel(exams: list, label: label);
       } else {
-        await RosterExportService.exportAndShareCsv(
-          exams: list,
-          label: label,
-          sharePositionOrigin: shareOrigin,
-        );
+        await RosterExportService.exportAndShareCsv(exams: list, label: label);
       }
     } catch (e) {
       if (mounted) {
@@ -116,6 +103,7 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
+    final staff = ctrl.currentStaff;
     final filtered = _filteredExams;
     final isWide = MediaQuery.of(context).size.width >= 900;
 
@@ -129,19 +117,14 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
           ],
         ),
         actions: [
-          Builder(
-            builder: (btnCtx) => PopupMenuButton<String>(
-              tooltip: 'Export Grades',
-              icon: const Icon(Icons.file_download_outlined),
-              onSelected: (v) => _exportFiltered(
-                asExcel: v == 'xlsx',
-                shareOrigin: _shareOriginRect(btnCtx),
-              ),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'xlsx', child: Text('Export Excel (.xlsx)')),
-                PopupMenuItem(value: 'csv', child: Text('Export CSV (.csv)')),
-              ],
-            ),
+          PopupMenuButton<String>(
+            tooltip: 'Export Grades',
+            icon: const Icon(Icons.file_download_outlined),
+            onSelected: (v) => _exportFiltered(asExcel: v == 'xlsx'),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'xlsx', child: Text('Export Excel (.xlsx)')),
+              PopupMenuItem(value: 'csv', child: Text('Export CSV (.csv)')),
+            ],
           ),
           IconButton(
             tooltip: 'Sync with Google Sheets',
@@ -191,17 +174,43 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Staff greeting + sync banner
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            'Examiner: ${ctrl.currentStaff?.name ?? 'Staff'}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.navy,
-                              fontSize: 14,
-                            ),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  staff?.name ?? 'Staff',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.navy,
+                                    fontSize: 14.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: staff?.isAssistant == true
+                                      ? AppTheme.teal.withOpacity(0.14)
+                                      : AppTheme.gold.withOpacity(0.22),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  staff?.roleDisplayName ?? 'Staff',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: staff?.isAssistant == true
+                                        ? AppTheme.teal
+                                        : AppTheme.navy,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         Container(
@@ -238,7 +247,7 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
                       controller: _searchCtrl,
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.search),
-                        hintText: 'Search student, ID, course code, or clinic...',
+                        hintText: 'Search student, ID, examiner, assistant, or course...',
                         suffixIcon: _searchCtrl.text.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.clear),
@@ -260,7 +269,7 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
                             Padding(
                               padding: const EdgeInsets.only(right: 6),
                               child: FilterChip(
-                                label: Text(sem == null ? 'All Semesters' : 'Sem $sem'),
+                                label: Text(sem == null ? 'All Sem' : 'Sem $sem'),
                                 selected: _semesterFilter == sem,
                                 onSelected: (_) => setState(() => _semesterFilter = sem),
                               ),
@@ -269,7 +278,8 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
                           for (final st in const [
                             ('all', 'All'),
                             ('in_progress', 'In Progress'),
-                            ('completed', 'Completed'),
+                            ('pending_approval', 'Pending Approval'),
+                            ('approved', 'Approved'),
                           ])
                             Padding(
                               padding: const EdgeInsets.only(right: 6),
@@ -307,7 +317,7 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'Tap "New Exam" to grade a student.\nEvery criterion starts at max with 0.25-mark sliders.',
+                          'Tap "New Exam" to mark an exam as started, enter who confirmed diagnosis, and begin grading.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: Color(0xFF64748B)),
                         ),
@@ -322,7 +332,7 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
                 sliver: SliverGrid(
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 460,
-                    mainAxisExtent: 158,
+                    mainAxisExtent: 182,
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 12,
                   ),
@@ -334,6 +344,7 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
                           builder: (_) => ExamGradingScreen(
                             controller: ctrl,
                             initialExam: filtered[i],
+                            initialStep: filtered[i].isPendingApproval ? 6 : 1,
                           ),
                         ),
                       ),
@@ -356,6 +367,7 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
                         builder: (_) => ExamGradingScreen(
                           controller: ctrl,
                           initialExam: filtered[i],
+                          initialStep: filtered[i].isPendingApproval ? 6 : 1,
                         ),
                       ),
                     ),
@@ -407,8 +419,21 @@ class _ExamCard extends StatelessWidget {
     required this.onDelete,
   });
 
+  String _shortTime(String iso) {
+    if (iso.isEmpty) return '';
+    try {
+      return DateFormat('hh:mm a').format(DateTime.parse(iso).toLocal());
+    } catch (_) {
+      return '';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final statusColor = exam.isApproved
+        ? AppTheme.success
+        : (exam.isPendingApproval ? AppTheme.warning : AppTheme.navy);
+
     return Card(
       child: InkWell(
         onTap: onOpen,
@@ -462,32 +487,40 @@ class _ExamCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  _MiniBadge(
-                    label: exam.isCompleted ? 'Completed' : 'In Progress',
-                    color: exam.isCompleted ? AppTheme.success : AppTheme.warning,
-                  ),
+                  _MiniBadge(label: exam.statusLabel, color: statusColor),
+                  if (exam.isExamStarted)
+                    _MiniBadge(
+                      label: 'Started ${_shortTime(exam.examStartedAt)}',
+                      color: AppTheme.teal,
+                    ),
                   _MiniBadge(
                     label: '${exam.canalCount} Canal${exam.canalCount > 1 ? 's' : ''}',
                     color: AppTheme.navy,
                   ),
                   if (exam.hasRadiograph)
-                    const _MiniBadge(
-                      label: 'Radiograph ✓',
-                      color: AppTheme.teal,
-                    ),
+                    const _MiniBadge(label: 'X-Ray ✓', color: AppTheme.teal),
                   if (exam.syncStatus != 'synced' || exam.radiographNeedsUpload)
-                    const _MiniBadge(
-                      label: 'Pending Sync',
-                      color: AppTheme.warning,
-                    ),
+                    const _MiniBadge(label: 'Pending Sync', color: AppTheme.warning),
                 ],
               ),
               const SizedBox(height: 8),
+              Text(
+                'Examiner: ${exam.assignedExaminerName.isEmpty ? 'Unassigned' : exam.assignedExaminerName}'
+                '${exam.assistantStaffName.isNotEmpty ? ' • Asst: ${exam.assistantStaffName}' : ''}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF334155),
+                ),
+              ),
+              const SizedBox(height: 3),
               Text(
                 'Access ${exam.accessScore.toStringAsFixed(2)} • C&S ${exam.cleaningShapingScore.toStringAsFixed(2)} • Cone ${exam.masterConeScore.toStringAsFixed(2)} • Obt ${exam.obturationScore.toStringAsFixed(2)} • Inf ${exam.infectionControlScore.toStringAsFixed(2)}',
                 maxLines: 1,

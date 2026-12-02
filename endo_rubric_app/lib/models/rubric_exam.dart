@@ -247,7 +247,6 @@ class AccessSectionData {
     return round2(sum);
   }
 
-  /// Section total floored at 0.0 per rubric rules.
   double get total => round2(max(0.0, earnedSum - deductionSum));
 
   AccessSectionData copyWith({
@@ -351,10 +350,7 @@ class CanalCleaningShapingData {
 }
 
 class CleaningShapingSectionData {
-  /// Always 4 slots (index 0..3); only [0..canalCount-1] are included in average.
   final List<CanalCleaningShapingData> canals;
-
-  /// Optional step-level deductions (examiner can apply deduction either per canal OR on the whole step).
   final Set<String> stepDeductions;
 
   const CleaningShapingSectionData({
@@ -428,7 +424,6 @@ class CleaningShapingSectionData {
 }
 
 class MultiCanalCriteriaSectionData {
-  /// Always 4 slots (index 0..3); only [0..canalCount-1] are averaged.
   final List<Map<String, double>> canals;
 
   const MultiCanalCriteriaSectionData({required this.canals});
@@ -544,7 +539,19 @@ class RubricExam {
   final String clinic;
   final String unit;
   final String examDate; // YYYY-MM-DD
-  final String status; // 'in_progress' | 'completed'
+  /// 'in_progress' | 'pending_approval' | 'approved' (legacy 'completed' treated as approved)
+  final String status;
+
+  // Two-role workflow fields
+  final String examStartedAt; // ISO UTC timestamp when Assistant marked exam started
+  final String diagnosisConfirmedBy; // Staff member who confirmed diagnosis
+  final String assignedExaminerName; // Examiner selected at Access Cavity correction
+  final String assignedExaminerEmail; // Examiner email for Approval inbox routing
+  final String assistantStaffName; // Assistant staff member entering marks
+  final String finishedAt; // ISO UTC timestamp when submitted for Examiner approval
+  final String approvedBy; // Examiner name who approved
+  final String approvedAt; // ISO UTC timestamp when Examiner approved
+
   final int canalCount; // 1..4
   final List<String> canalLabels; // length 4
   final AccessSectionData access;
@@ -572,6 +579,14 @@ class RubricExam {
     this.unit = '',
     required this.examDate,
     this.status = 'in_progress',
+    this.examStartedAt = '',
+    this.diagnosisConfirmedBy = '',
+    this.assignedExaminerName = '',
+    this.assignedExaminerEmail = '',
+    this.assistantStaffName = '',
+    this.finishedAt = '',
+    this.approvedBy = '',
+    this.approvedAt = '',
     this.canalCount = 1,
     this.canalLabels = const ['Canal 1', 'Canal 2', 'Canal 3', 'Canal 4'],
     required this.access,
@@ -601,6 +616,9 @@ class RubricExam {
     required String examDate,
     int canalCount = 1,
     String updatedBy = '',
+    String examStartedAt = '',
+    String diagnosisConfirmedBy = '',
+    String assistantStaffName = '',
   }) {
     final now = DateTime.now().toUtc().toIso8601String();
     return RubricExam(
@@ -613,6 +631,9 @@ class RubricExam {
       unit: unit.trim(),
       examDate: examDate,
       status: 'in_progress',
+      examStartedAt: examStartedAt,
+      diagnosisConfirmedBy: diagnosisConfirmedBy.trim(),
+      assistantStaffName: assistantStaffName.trim(),
       canalCount: canalCount.clamp(1, 4),
       canalLabels: const ['Canal 1', 'Canal 2', 'Canal 3', 'Canal 4'],
       access: AccessSectionData.initialMax(),
@@ -630,7 +651,16 @@ class RubricExam {
     );
   }
 
-  bool get isCompleted => status == 'completed';
+  bool get isExamStarted => examStartedAt.trim().isNotEmpty;
+  bool get isPendingApproval => status == 'pending_approval';
+  bool get isApproved => status == 'approved' || status == 'completed';
+  bool get isCompleted => isApproved;
+
+  String get statusLabel {
+    if (isApproved) return 'Approved';
+    if (isPendingApproval) return 'Pending Approval';
+    return 'In Progress';
+  }
 
   double get accessScore => access.total;
   double get cleaningShapingScore => cleaningShaping.totalForCanals(canalCount);
@@ -680,15 +710,23 @@ class RubricExam {
 
   String get examinersSummary {
     final names = <String>{};
+    if (assignedExaminerName.trim().isNotEmpty) {
+      names.add('Examiner: ${assignedExaminerName.trim()}');
+    }
+    if (assistantStaffName.trim().isNotEmpty) {
+      names.add('Assistant: ${assistantStaffName.trim()}');
+    }
     for (final entry in stepAudit.values) {
-      if (entry.examinerName.trim().isNotEmpty) {
+      if (entry.examinerName.trim().isNotEmpty &&
+          entry.examinerName.trim() != assignedExaminerName.trim() &&
+          entry.examinerName.trim() != assistantStaffName.trim()) {
         names.add(entry.examinerName.trim());
       }
     }
     if (names.isEmpty && updatedBy.trim().isNotEmpty) {
       names.add(updatedBy.trim());
     }
-    return names.join(', ');
+    return names.join(' | ');
   }
 
   bool get hasRadiograph =>
@@ -704,6 +742,14 @@ class RubricExam {
     String? unit,
     String? examDate,
     String? status,
+    String? examStartedAt,
+    String? diagnosisConfirmedBy,
+    String? assignedExaminerName,
+    String? assignedExaminerEmail,
+    String? assistantStaffName,
+    String? finishedAt,
+    String? approvedBy,
+    String? approvedAt,
     int? canalCount,
     List<String>? canalLabels,
     AccessSectionData? access,
@@ -731,6 +777,14 @@ class RubricExam {
       unit: unit ?? this.unit,
       examDate: examDate ?? this.examDate,
       status: status ?? this.status,
+      examStartedAt: examStartedAt ?? this.examStartedAt,
+      diagnosisConfirmedBy: diagnosisConfirmedBy ?? this.diagnosisConfirmedBy,
+      assignedExaminerName: assignedExaminerName ?? this.assignedExaminerName,
+      assignedExaminerEmail: assignedExaminerEmail ?? this.assignedExaminerEmail,
+      assistantStaffName: assistantStaffName ?? this.assistantStaffName,
+      finishedAt: finishedAt ?? this.finishedAt,
+      approvedBy: approvedBy ?? this.approvedBy,
+      approvedAt: approvedAt ?? this.approvedAt,
       canalCount: (canalCount ?? this.canalCount).clamp(1, 4),
       canalLabels: canalLabels ?? List<String>.from(this.canalLabels),
       access: access ?? this.access,
@@ -753,6 +807,14 @@ class RubricExam {
   Map<String, dynamic> toRubricPayloadJson() => {
         'canalCount': canalCount,
         'canalLabels': canalLabels,
+        'examStartedAt': examStartedAt,
+        'diagnosisConfirmedBy': diagnosisConfirmedBy,
+        'assignedExaminerName': assignedExaminerName,
+        'assignedExaminerEmail': assignedExaminerEmail,
+        'assistantStaffName': assistantStaffName,
+        'finishedAt': finishedAt,
+        'approvedBy': approvedBy,
+        'approvedAt': approvedAt,
         'access': access.toJson(),
         'cleaningShaping': cleaningShaping.toJson(),
         'masterCone': masterCone.toJson(),
@@ -773,6 +835,14 @@ class RubricExam {
         'unit': unit,
         'exam_date': examDate,
         'status': status,
+        'exam_started_at': examStartedAt,
+        'diagnosis_confirmed_by': diagnosisConfirmedBy,
+        'assigned_examiner_name': assignedExaminerName,
+        'assigned_examiner_email': assignedExaminerEmail,
+        'assistant_staff_name': assistantStaffName,
+        'finished_at': finishedAt,
+        'approved_by': approvedBy,
+        'approved_at': approvedAt,
         'canal_count': canalCount,
         'access_score': accessScore,
         'cs_score': cleaningShapingScore,
@@ -801,6 +871,14 @@ class RubricExam {
         'unit': unit,
         'exam_date': examDate,
         'status': status,
+        'exam_started_at': examStartedAt,
+        'diagnosis_confirmed_by': diagnosisConfirmedBy,
+        'assigned_examiner_name': assignedExaminerName,
+        'assigned_examiner_email': assignedExaminerEmail,
+        'assistant_staff_name': assistantStaffName,
+        'finished_at': finishedAt,
+        'approved_by': approvedBy,
+        'approved_at': approvedAt,
         'canal_count': canalCount,
         'canal_labels': activeCanalLabelsText,
         'access_score': accessScore,
@@ -859,6 +937,12 @@ class RubricExam {
         ) ??
         1;
 
+    String pickStr(String mapKey, String payloadKey) {
+      final m = (map[mapKey] ?? '').toString().trim();
+      if (m.isNotEmpty) return m;
+      return (parsedPayload[payloadKey] ?? '').toString().trim();
+    }
+
     final driveUrl = (map['radiograph_drive_url'] ??
             map['radiograph_url'] ??
             parsedPayload['radiographDriveUrl'] ??
@@ -879,6 +963,14 @@ class RubricExam {
       unit: (map['unit'] ?? '').toString(),
       examDate: (map['exam_date'] ?? '').toString(),
       status: (map['status'] ?? 'in_progress').toString(),
+      examStartedAt: pickStr('exam_started_at', 'examStartedAt'),
+      diagnosisConfirmedBy: pickStr('diagnosis_confirmed_by', 'diagnosisConfirmedBy'),
+      assignedExaminerName: pickStr('assigned_examiner_name', 'assignedExaminerName'),
+      assignedExaminerEmail: pickStr('assigned_examiner_email', 'assignedExaminerEmail'),
+      assistantStaffName: pickStr('assistant_staff_name', 'assistantStaffName'),
+      finishedAt: pickStr('finished_at', 'finishedAt'),
+      approvedBy: pickStr('approved_by', 'approvedBy'),
+      approvedAt: pickStr('approved_at', 'approvedAt'),
       canalCount: canalCount.clamp(1, 4),
       canalLabels: labels,
       access: AccessSectionData.fromJson(

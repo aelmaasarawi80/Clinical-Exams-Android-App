@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import '../models/rubric_exam.dart';
 import '../models/staff_member.dart';
 import '../models/student.dart';
-import 'radiograph_storage.dart';
 
 class SheetsApiException implements Exception {
   final String message;
@@ -48,7 +47,6 @@ class SheetsSyncService {
       final streamed = await client.send(request).timeout(_timeout);
       var response = await http.Response.fromStream(streamed);
 
-      // Google Apps Script Web Apps reply to POST /exec with 302 -> script.googleusercontent.com
       int redirects = 0;
       while ((response.statusCode == 301 ||
               response.statusCode == 302 ||
@@ -120,8 +118,12 @@ class SheetsSyncService {
     );
   }
 
-  Future<({List<StudentRecord> students, List<Map<String, dynamic>> rawExams})>
-      pullAll({
+  Future<
+      ({
+        List<StaffMember> staff,
+        List<StudentRecord> students,
+        List<Map<String, dynamic>> rawExams,
+      })> pullAll({
     required String scriptUrl,
     required String apiSecret,
   }) async {
@@ -130,6 +132,11 @@ class SheetsSyncService {
       apiSecret: apiSecret,
       action: 'pull_all',
     );
+
+    final staff = ((res['staff'] as List?) ?? [])
+        .whereType<Map>()
+        .map((m) => StaffMember.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
 
     final students = ((res['students'] as List?) ?? [])
         .whereType<Map>()
@@ -141,7 +148,7 @@ class SheetsSyncService {
         .map((m) => Map<String, dynamic>.from(m))
         .toList();
 
-    return (students: students, rawExams: rawExams);
+    return (staff: staff, students: students, rawExams: rawExams);
   }
 
   Future<void> syncStudents({
@@ -176,13 +183,13 @@ class SheetsSyncService {
     required RubricExam exam,
     required String localFilePath,
   }) async {
-    final file = await RadiographStorage.resolveFile(localFilePath);
-    if (file == null) {
+    final file = File(localFilePath);
+    if (!await file.exists()) {
       throw SheetsApiException('Local radiograph image file was not found.');
     }
     final bytes = await file.readAsBytes();
     final base64Data = base64Encode(bytes);
-    final lower = file.path.toLowerCase();
+    final lower = localFilePath.toLowerCase();
     final mimeType = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
 
     final res = await _postAction(

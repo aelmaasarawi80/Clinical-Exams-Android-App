@@ -14,6 +14,7 @@ class AppController extends ChangeNotifier {
   final Uuid _uuid = const Uuid();
 
   StaffMember? _currentStaff;
+  List<StaffMember> _staffDirectory = [];
   List<RubricExam> _exams = [];
   List<StudentRecord> _students = [];
   bool _isLoading = true;
@@ -27,6 +28,9 @@ class AppController extends ChangeNotifier {
   }) : syncService = syncService ?? SheetsSyncService();
 
   StaffMember? get currentStaff => _currentStaff;
+  List<StaffMember> get staffDirectory => _staffDirectory;
+  List<StaffMember> get examinersDirectory =>
+      _staffDirectory.where((s) => s.canApproveExams).toList();
   List<RubricExam> get exams => _exams;
   List<StudentRecord> get students => _students;
   bool get isLoading => _isLoading;
@@ -39,11 +43,34 @@ class AppController extends ChangeNotifier {
       .where((e) => e.syncStatus != 'synced' || e.radiographNeedsUpload)
       .length;
 
+  /// Exams waiting for the currently logged-in Examiner (or all pending exams for Coordinator/Admin).
+  List<RubricExam> get pendingApprovalsForCurrentStaff {
+    final staff = _currentStaff;
+    if (staff == null || !staff.canApproveExams) return const [];
+    final myEmail = staff.email.trim().toLowerCase();
+    final myName = staff.name.trim().toLowerCase();
+
+    return _exams.where((e) {
+      if (!e.isPendingApproval) return false;
+      if (staff.isAdmin) return true;
+      final assignedEmail = e.assignedExaminerEmail.trim().toLowerCase();
+      final assignedName = e.assignedExaminerName.trim().toLowerCase();
+      if (assignedEmail.isNotEmpty && myEmail.isNotEmpty) {
+        return assignedEmail == myEmail;
+      }
+      if (assignedName.isNotEmpty && myName.isNotEmpty) {
+        return assignedName == myName;
+      }
+      return false;
+    }).toList();
+  }
+
   Future<void> initialize() async {
     _isLoading = true;
     notifyListeners();
 
     _currentStaff = settings.currentStaff;
+    _staffDirectory = await LocalDb.getStaffDirectory();
     _exams = await LocalDb.getAllExams();
     _students = await LocalDb.getAllStudents();
 
@@ -51,7 +78,6 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     if (_currentStaff != null && settings.isCloudConfigured) {
-      // Soft background refresh on app launch
       syncNow(silent: true);
     }
   }
@@ -75,7 +101,6 @@ class AppController extends ChangeNotifier {
         await syncNow(silent: true);
         return;
       } on SheetsApiException catch (e) {
-        // Fallback to cached offline login if there is no internet
         if (e.message.toLowerCase().contains('no internet')) {
           final cached = settings.tryOfflineLogin(email, pin);
           if (cached != null) {
@@ -89,21 +114,24 @@ class AppController extends ChangeNotifier {
       }
     } else {
       throw SheetsApiException(
-        'Google Sheets backend is not connected yet. Configure Cloud Sync Settings or use Offline Quick Start.',
+        'Google Sheets backend is not connected yet. Configure Cloud Sync Settings or use Offline Start.',
       );
     }
   }
 
-  Future<void> loginOfflineLocal({required String examinerName}) async {
+  Future<void> loginOfflineLocal({
+    required String examinerName,
+    String role = 'assistant',
+  }) async {
     final trimmed = examinerName.trim();
     if (trimmed.isEmpty) {
-      throw SheetsApiException('Please enter your name to begin grading.');
+      throw SheetsApiException('Please enter your name to begin.');
     }
     final staff = StaffMember(
       staffId: 'LOCAL-${DateTime.now().millisecondsSinceEpoch}',
       name: trimmed,
       email: '${trimmed.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '.')}@msa.edu.eg',
-      role: 'examiner',
+      role: role,
       isOfflineMode: true,
     );
     await settings.saveCurrentStaff(staff);
@@ -126,7 +154,10 @@ class AppController extends ChangeNotifier {
     required String unit,
     required String examDate,
     int canalCount = 1,
+    String examStartedAt = '',
+    String diagnosisConfirmedBy = '',
   }) async {
+    final staff = _currentStaff;
     final exam = RubricExam.createNew(
       examId: _uuid.v4(),
       studentId: studentId,
@@ -137,11 +168,17 @@ class AppController extends ChangeNotifier {
       unit: unit,
       examDate: examDate,
       canalCount: canalCount,
-      updatedBy: _currentStaff?.name ?? 'Examiner',
+      updatedBy: staff?.name ?? 'Staff',
+      examStartedAt: examStartedAt,
+      diagnosisConfirmedBy: diagnosisConfirmedBy,
+      assistantStaffName: staff?.isAssistant == true ? staff!.name : (staff?.name ?? ''),
     );
     await LocalDb.upsertExam(exam);
     _exams = await LocalDb.getAllExams();
     notifyListeners();
+    if (settings.isCloudConfigured) {
+      syncNow(silent: true);
+    }
     return exam;
   }
 
@@ -156,6 +193,26 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     if (triggerSync && settings.isCloudConfigured) {
+      syncNow(silent: true);
+    }
+  }
+
+  Future<void> approveExam(RubricExam exam) async {
+    final staff = _currentStaff;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final approved = exam.copyWith(
+      status: 'approved',
+      approvedBy: staff?.name ?? exam.assignedExaminerName,
+      approvedAt: nowIso,
+      updatedAt: nowIso,
+      updatedBy: staff?.name ?? exam.updatedBy,
+      syncStatus: 'pending',
+    );
+    await LocalDb.upsertExam(approved);
+    _exams = await LocalDb.getAllExams();
+    notifyListeners();
+
+    if (settings.isCloudConfigured) {
       syncNow(silent: true);
     }
   }
@@ -193,7 +250,6 @@ class AppController extends ChangeNotifier {
     return res;
   }
 
-  /// Offline-first bi-directional sync with Google Sheets & Google Drive.
   Future<bool> syncNow({bool silent = false}) async {
     if (_isSyncing) return false;
     if (!settings.isCloudConfigured) {
@@ -217,7 +273,6 @@ class AppController extends ChangeNotifier {
       // 1. Push any pending exams & radiograph images
       final pending = await LocalDb.getPendingSyncExams();
       for (var exam in pending) {
-        // Upload radiograph to Google Drive first if needed
         if (exam.radiographNeedsUpload && exam.radiographLocalPath.isNotEmpty) {
           final uploadRes = await syncService.uploadRadiograph(
             scriptUrl: url,
@@ -234,7 +289,6 @@ class AppController extends ChangeNotifier {
           uploadedImages++;
         }
 
-        // Upsert exam row to Google Sheets (section-merged on server)
         final serverRes = await syncService.upsertExam(
           scriptUrl: url,
           apiSecret: secret,
@@ -248,8 +302,7 @@ class AppController extends ChangeNotifier {
                 serverRes['radiograph_url'] ?? exam.radiographDriveUrl,
             'radiograph_file_id':
                 serverRes['radiograph_file_id'] ?? exam.radiographFileId,
-            'rubric_json': serverRes['rubric_json'] ??
-                exam.toDbMap()['rubric_json'],
+            'rubric_json': serverRes['rubric_json'] ?? exam.toDbMap()['rubric_json'],
           },
           existingLocalRadiographPath: exam.radiographLocalPath,
           existingNeedsUpload: false,
@@ -269,12 +322,15 @@ class AppController extends ChangeNotifier {
         await settings.setStudentsDirtySync(false);
       }
 
-      // 3. Pull latest Students & Exams from Google Sheets (for multi-staff collaboration)
+      // 3. Pull latest Staff directory, Students, and Exams from Google Sheets
       final pulled = await syncService.pullAll(
         scriptUrl: url,
         apiSecret: secret,
       );
 
+      if (pulled.staff.isNotEmpty) {
+        await LocalDb.replaceStaffDirectory(pulled.staff);
+      }
       if (pulled.students.isNotEmpty) {
         await LocalDb.upsertStudents(pulled.students);
       }
@@ -283,7 +339,6 @@ class AppController extends ChangeNotifier {
         final examId = (raw['exam_id'] ?? '').toString();
         if (examId.isEmpty) continue;
         final local = await LocalDb.getExamById(examId);
-        // Never overwrite an exam that still has un-synced local changes
         if (local != null &&
             (local.syncStatus != 'synced' || local.radiographNeedsUpload)) {
           continue;
@@ -297,12 +352,13 @@ class AppController extends ChangeNotifier {
         await LocalDb.upsertExam(remoteExam);
       }
 
+      _staffDirectory = await LocalDb.getStaffDirectory();
       _exams = await LocalDb.getAllExams();
       _students = await LocalDb.getAllStudents();
       final nowIso = DateTime.now().toIso8601String();
       await settings.setLastSyncIso(nowIso);
       _lastSyncSummary =
-          'Synced (${pulled.rawExams.length} exams, ${pulled.students.length} students'
+          'Synced (${pulled.rawExams.length} exams, ${pulled.staff.length} staff'
           '${uploadedExams > 0 ? ', ↑$uploadedExams exams' : ''}'
           '${uploadedImages > 0 ? ', ↑$uploadedImages radiographs' : ''})';
       _isSyncing = false;

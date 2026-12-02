@@ -6,7 +6,8 @@ import '../../models/student.dart';
 import '../../state/app_controller.dart';
 import '../theme/app_theme.dart';
 
-/// Modal bottom sheet / dialog to start a new exam by picking from the student roster OR typing manually.
+/// Modal bottom sheet to start a new exam: pick student, enter Diagnosis Confirmed By,
+/// and mark the exam as started with an automatic timestamp.
 class NewExamSheet extends StatefulWidget {
   final AppController controller;
   final int initialSemester;
@@ -28,11 +29,13 @@ class _NewExamSheetState extends State<NewExamSheet> {
   final _courseCtrl = TextEditingController();
   final _clinicCtrl = TextEditingController();
   final _unitCtrl = TextEditingController();
+  final _diagnosisByCtrl = TextEditingController();
 
   late int _semester;
   int _canalCount = 1;
   DateTime _examDate = DateTime.now();
   bool _manualEntry = false;
+  bool _markStartedNow = true;
 
   @override
   void initState() {
@@ -52,6 +55,7 @@ class _NewExamSheetState extends State<NewExamSheet> {
     _courseCtrl.dispose();
     _clinicCtrl.dispose();
     _unitCtrl.dispose();
+    _diagnosisByCtrl.dispose();
     super.dispose();
   }
 
@@ -79,6 +83,15 @@ class _NewExamSheetState extends State<NewExamSheet> {
       return;
     }
 
+    if (_markStartedNow && _diagnosisByCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter or select the staff member who confirmed the diagnosis.'),
+        ),
+      );
+      return;
+    }
+
     final exam = await widget.controller.createNewExam(
       studentId: id,
       studentName: name,
@@ -88,6 +101,8 @@ class _NewExamSheetState extends State<NewExamSheet> {
       unit: _unitCtrl.text.trim(),
       examDate: DateFormat('yyyy-MM-dd').format(_examDate),
       canalCount: _canalCount,
+      examStartedAt: _markStartedNow ? DateTime.now().toUtc().toIso8601String() : '',
+      diagnosisConfirmedBy: _diagnosisByCtrl.text.trim(),
     );
 
     if (mounted) {
@@ -100,6 +115,7 @@ class _NewExamSheetState extends State<NewExamSheet> {
     final settings = widget.controller.settings;
     final coursePresets = settings.courseCodesBySemester[_semester] ?? const [];
     final clinicPresets = settings.clinicPresets;
+    final staffList = widget.controller.staffDirectory;
     final query = _searchCtrl.text.trim().toLowerCase();
 
     final matchingStudents = widget.controller.students.where((s) {
@@ -136,7 +152,6 @@ class _NewExamSheetState extends State<NewExamSheet> {
                 ],
               ),
               const SizedBox(height: 8),
-              // Semester selector
               const Text('Semester', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
               const SizedBox(height: 6),
               Wrap(
@@ -162,7 +177,6 @@ class _NewExamSheetState extends State<NewExamSheet> {
               ),
               const SizedBox(height: 12),
 
-              // Toggle roster picker vs manual entry
               if (widget.controller.students.isNotEmpty) ...[
                 SegmentedButton<bool>(
                   segments: const [
@@ -259,6 +273,87 @@ class _NewExamSheetState extends State<NewExamSheet> {
                   ],
                 ),
                 const SizedBox(height: 12),
+
+                // Diagnosis Confirmed By + Mark Exam Started
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0F9FF),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBAE6FD)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.play_circle_outline, color: AppTheme.navy, size: 20),
+                          SizedBox(width: 6),
+                          Text(
+                            'Exam Start & Diagnosis Confirmation',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                              color: AppTheme.navy,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (staffList.isNotEmpty) ...[
+                        const Text(
+                          'Quick select staff who confirmed diagnosis:',
+                          style: TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: staffList.map((s) {
+                            final selected =
+                                _diagnosisByCtrl.text.trim().toLowerCase() ==
+                                    s.name.trim().toLowerCase();
+                            return ChoiceChip(
+                              label: Text('${s.name} (${s.roleDisplayName})'),
+                              selected: selected,
+                              onSelected: (_) =>
+                                  setState(() => _diagnosisByCtrl.text = s.name),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      TextField(
+                        controller: _diagnosisByCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: 'Diagnosis Confirmed By *',
+                          hintText: 'Staff member name who confirmed diagnosis',
+                          prefixIcon: Icon(Icons.verified_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: _markStartedNow,
+                        onChanged: (v) => setState(() => _markStartedNow = v),
+                        title: const Text(
+                          'Mark Exam as Started Now',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                        ),
+                        subtitle: Text(
+                          _markStartedNow
+                              ? 'Will record timestamp: ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())}'
+                              : 'You can mark started later in the Start & Diagnosis tab',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
                 const Text('Course Code', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                 const SizedBox(height: 6),
                 if (coursePresets.isNotEmpty)
@@ -378,7 +473,11 @@ class _NewExamSheetState extends State<NewExamSheet> {
                   child: FilledButton.icon(
                     onPressed: _startExam,
                     icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Start Grading (All Marks Start at Max)'),
+                    label: Text(
+                      _markStartedNow
+                          ? 'Mark Exam Started & Open Rubric'
+                          : 'Create Draft & Open Rubric',
+                    ),
                   ),
                 ),
               ],

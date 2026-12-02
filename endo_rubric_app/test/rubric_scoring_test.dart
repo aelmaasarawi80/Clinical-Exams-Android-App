@@ -123,5 +123,44 @@ void main() {
       expect(restored.stepAudit['access']?.examinerName, 'Dr. Ahmed');
       expect(restored.radiographDriveUrl, 'https://drive.google.com/file/d/abc/view');
     });
+
+    test('two-role workflow fields persist through DB and API maps', () {
+      final started = RubricExam.createNew(
+        examId: 'test-5',
+        studentId: '20220105',
+        studentName: 'Workflow Student',
+        semester: 9,
+        examDate: '2026-12-02',
+        examStartedAt: '2026-12-02T09:00:00Z',
+        diagnosisConfirmedBy: 'Dr. Hany',
+        assistantStaffName: 'Dr. Salma Assistant',
+      ).copyWith(
+        assignedExaminerName: 'Dr. Tarek Examiner',
+        assignedExaminerEmail: 'tarek@msa.edu.eg',
+        finishedAt: '2026-12-02T11:30:00Z',
+        status: 'pending_approval',
+      );
+
+      expect(started.isExamStarted, isTrue);
+      expect(started.isPendingApproval, isTrue);
+      expect(started.isApproved, isFalse);
+      expect(started.statusLabel, 'Pending Approval');
+
+      final restoredPending = RubricExam.fromDbOrApiMap(started.toSheetsApiMap());
+      expect(restoredPending.examStartedAt, '2026-12-02T09:00:00Z');
+      expect(restoredPending.diagnosisConfirmedBy, 'Dr. Hany');
+      expect(restoredPending.assignedExaminerName, 'Dr. Tarek Examiner');
+      expect(restoredPending.assignedExaminerEmail, 'tarek@msa.edu.eg');
+      expect(restoredPending.assistantStaffName, 'Dr. Salma Assistant');
+      expect(restoredPending.finishedAt, '2026-12-02T11:30:00Z');
+
+      final approved = restoredPending.copyWith(
+        status: 'approved',
+        approvedBy: 'Dr. Tarek Examiner',
+        approvedAt: '2026-12-02T11:45:00Z',
+      );
+      expect(approved.isApproved, isTrue);
+      expect(approved.statusLabel, 'Approved');
+    });
   });
 }

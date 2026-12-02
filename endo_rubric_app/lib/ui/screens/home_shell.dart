@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../state/app_controller.dart';
 import '../theme/app_theme.dart';
+import 'approvals_screen.dart';
 import 'exams_dashboard_screen.dart';
 import 'roster_screen.dart';
 import 'settings_screen.dart';
@@ -20,12 +21,18 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
+    final canApprove = widget.controller.currentStaff?.canApproveExams == true;
+    final pendingApprovalsCount =
+        widget.controller.pendingApprovalsForCurrentStaff.length;
+
+    final pages = <Widget>[
+      if (canApprove) ApprovalsScreen(controller: widget.controller),
       ExamsDashboardScreen(controller: widget.controller),
       RosterScreen(controller: widget.controller),
       SettingsScreen(controller: widget.controller),
     ];
 
+    final safeIndex = _index.clamp(0, pages.length - 1);
     final isTablet = MediaQuery.of(context).size.width >= 900;
 
     if (isTablet) {
@@ -34,22 +41,36 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             NavigationRail(
               backgroundColor: Colors.white,
-              selectedIndex: _index,
+              selectedIndex: safeIndex,
               onDestinationSelected: (i) => setState(() => _index = i),
               labelType: NavigationRailLabelType.all,
               indicatorColor: AppTheme.navy.withOpacity(0.12),
-              destinations: const [
-                NavigationRailDestination(
+              destinations: [
+                if (canApprove)
+                  NavigationRailDestination(
+                    icon: Badge(
+                      isLabelVisible: pendingApprovalsCount > 0,
+                      label: Text('$pendingApprovalsCount'),
+                      child: const Icon(Icons.verified_outlined),
+                    ),
+                    selectedIcon: Badge(
+                      isLabelVisible: pendingApprovalsCount > 0,
+                      label: Text('$pendingApprovalsCount'),
+                      child: const Icon(Icons.verified, color: AppTheme.navy),
+                    ),
+                    label: const Text('Approvals'),
+                  ),
+                const NavigationRailDestination(
                   icon: Icon(Icons.assignment_outlined),
                   selectedIcon: Icon(Icons.assignment, color: AppTheme.navy),
                   label: Text('Exams'),
                 ),
-                NavigationRailDestination(
+                const NavigationRailDestination(
                   icon: Icon(Icons.groups_outlined),
                   selectedIcon: Icon(Icons.groups, color: AppTheme.navy),
                   label: Text('Roster'),
                 ),
-                NavigationRailDestination(
+                const NavigationRailDestination(
                   icon: Icon(Icons.settings_outlined),
                   selectedIcon: Icon(Icons.settings, color: AppTheme.navy),
                   label: Text('Settings'),
@@ -57,29 +78,43 @@ class _HomeShellState extends State<HomeShell> {
               ],
             ),
             const VerticalDivider(width: 1),
-            Expanded(child: pages[_index]),
+            Expanded(child: pages[safeIndex]),
           ],
         ),
       );
     }
 
     return Scaffold(
-      body: pages[_index],
+      body: pages[safeIndex],
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
+        selectedIndex: safeIndex,
         onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          if (canApprove)
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: pendingApprovalsCount > 0,
+                label: Text('$pendingApprovalsCount'),
+                child: const Icon(Icons.verified_outlined),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: pendingApprovalsCount > 0,
+                label: Text('$pendingApprovalsCount'),
+                child: const Icon(Icons.verified),
+              ),
+              label: 'Approvals',
+            ),
+          const NavigationDestination(
             icon: Icon(Icons.assignment_outlined),
             selectedIcon: Icon(Icons.assignment),
             label: 'Exams',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.groups_outlined),
             selectedIcon: Icon(Icons.groups),
             label: 'Roster',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.settings_outlined),
             selectedIcon: Icon(Icons.settings),
             label: 'Settings',

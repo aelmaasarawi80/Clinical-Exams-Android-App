@@ -413,9 +413,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    staff?.isOfflineMode == true
-                        ? 'Offline Examiner Mode'
-                        : '${staff?.email ?? ''} • ${staff?.role ?? 'examiner'}',
+                    '${staff?.roleDisplayName ?? 'Staff'}'
+                    '${staff?.isOfflineMode == true ? ' (Offline Mode)' : ' • ${staff?.email ?? ''}'}'
+                    '\nSynced staff directory: ${ctrl.staffDirectory.length} (${ctrl.examinersDirectory.length} examiners)',
                   ),
                   trailing: TextButton.icon(
                     onPressed: ctrl.logout,

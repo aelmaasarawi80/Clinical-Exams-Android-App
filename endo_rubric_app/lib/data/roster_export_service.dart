@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
@@ -26,7 +25,6 @@ class RosterImportResult {
 }
 
 class RosterExportService {
-  /// Picks a CSV or XLSX file and extracts StudentRecord rows.
   static Future<RosterImportResult?> pickAndImportRoster({
     required int defaultSemester,
     String defaultCourseCode = '',
@@ -80,7 +78,6 @@ class RosterExportService {
       );
     }
 
-    // Detect header columns flexibly
     final firstRow = rows.first.map((h) => h.toLowerCase()).toList();
     int idIdx = _findCol(firstRow, ['student_id', 'student id', 'id', 'code']);
     int nameIdx = _findCol(firstRow, ['student_name', 'student name', 'name', 'full name']);
@@ -91,7 +88,6 @@ class RosterExportService {
 
     bool hasHeader = idIdx != -1 || nameIdx != -1;
     if (!hasHeader) {
-      // Fallback: col 0 = ID, col 1 = Name, col 2 = Semester (optional)
       idIdx = 0;
       nameIdx = 1;
       semIdx = rows.first.length > 2 ? 2 : -1;
@@ -162,6 +158,15 @@ class RosterExportService {
     return row[idx].trim();
   }
 
+  static String _fmtTs(String iso) {
+    if (iso.trim().isEmpty) return '';
+    try {
+      return DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(iso).toLocal());
+    } catch (_) {
+      return iso;
+    }
+  }
+
   static List<String> get _exportHeaders => const [
         'Student ID',
         'Student Name',
@@ -171,6 +176,13 @@ class RosterExportService {
         'Unit',
         'Exam Date',
         'Status',
+        'Exam Started At',
+        'Diagnosis Confirmed By',
+        'Assigned Examiner',
+        'Assistant Staff',
+        'Finished At',
+        'Approved By',
+        'Approved At',
         'Canals',
         'Canal Labels',
         'Access Cavity (/7)',
@@ -180,16 +192,13 @@ class RosterExportService {
         'Infection Control (/4)',
         'Final Total (/20)',
         'Deductions Applied',
-        'Examiners',
         'Notes',
         'Radiograph Link',
       ];
 
-  /// Generates and shares a master Excel (.xlsx) grade sheet.
   static Future<String> exportAndShareExcel({
     required List<RubricExam> exams,
     String label = 'All',
-    Rect? sharePositionOrigin,
   }) async {
     final excel = Excel.createExcel();
     final defaultSheet = excel.getDefaultSheet() ?? 'Sheet1';
@@ -203,7 +212,6 @@ class RosterExportService {
       fontColorHex: ExcelColor.fromHexString('#FFFFFF'),
     );
 
-    // Header row
     for (int c = 0; c < _exportHeaders.length; c++) {
       final cell = sheet.cell(
         CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 0),
@@ -230,7 +238,14 @@ class RosterExportService {
         TextCellValue(e.clinic),
         TextCellValue(e.unit),
         TextCellValue(e.examDate),
-        TextCellValue(e.isCompleted ? 'Completed' : 'In Progress'),
+        TextCellValue(e.statusLabel),
+        TextCellValue(_fmtTs(e.examStartedAt)),
+        TextCellValue(e.diagnosisConfirmedBy),
+        TextCellValue(e.assignedExaminerName),
+        TextCellValue(e.assistantStaffName),
+        TextCellValue(_fmtTs(e.finishedAt)),
+        TextCellValue(e.approvedBy),
+        TextCellValue(_fmtTs(e.approvedAt)),
         IntCellValue(e.canalCount),
         TextCellValue(e.activeCanalLabelsText),
         DoubleCellValue(e.accessScore),
@@ -240,7 +255,6 @@ class RosterExportService {
         DoubleCellValue(e.infectionControlScore),
         DoubleCellValue(e.finalTotal),
         TextCellValue(e.deductionsSummary),
-        TextCellValue(e.examinersSummary),
         TextCellValue(e.notes),
         TextCellValue(
           e.radiographDriveUrl.isNotEmpty
@@ -270,16 +284,13 @@ class RosterExportService {
     await Share.shareXFiles(
       [XFile(filePath)],
       subject: 'MSA Endodontics Clinical Exam Grades ($label)',
-      sharePositionOrigin: sharePositionOrigin,
     );
     return filePath;
   }
 
-  /// Generates and shares a master CSV grade sheet.
   static Future<String> exportAndShareCsv({
     required List<RubricExam> exams,
     String label = 'All',
-    Rect? sharePositionOrigin,
   }) async {
     final sorted = List<RubricExam>.from(exams)
       ..sort((a, b) {
@@ -299,7 +310,14 @@ class RosterExportService {
           e.clinic,
           e.unit,
           e.examDate,
-          e.isCompleted ? 'Completed' : 'In Progress',
+          e.statusLabel,
+          _fmtTs(e.examStartedAt),
+          e.diagnosisConfirmedBy,
+          e.assignedExaminerName,
+          e.assistantStaffName,
+          _fmtTs(e.finishedAt),
+          e.approvedBy,
+          _fmtTs(e.approvedAt),
           e.canalCount,
           e.activeCanalLabelsText,
           e.accessScore.toStringAsFixed(2),
@@ -309,7 +327,6 @@ class RosterExportService {
           e.infectionControlScore.toStringAsFixed(2),
           e.finalTotal.toStringAsFixed(2),
           e.deductionsSummary,
-          e.examinersSummary,
           e.notes,
           e.radiographDriveUrl.isNotEmpty
               ? e.radiographDriveUrl
@@ -329,7 +346,6 @@ class RosterExportService {
     await Share.shareXFiles(
       [XFile(filePath)],
       subject: 'MSA Endodontics Clinical Exam Grades CSV ($label)',
-      sharePositionOrigin: sharePositionOrigin,
     );
     return filePath;
   }
