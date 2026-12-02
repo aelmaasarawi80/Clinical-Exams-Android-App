@@ -28,6 +28,13 @@ class MsaEndoRubricApp extends StatelessWidget {
           title: 'MSA Endodontics Rubric',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
+          builder: (context, child) {
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           home: controller.isLoading
               ? const Scaffold(
                   body: Center(child: CircularProgressIndicator()),

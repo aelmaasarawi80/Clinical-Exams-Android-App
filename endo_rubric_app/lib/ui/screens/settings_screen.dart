@@ -94,7 +94,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _exportGrades({required bool excel}) async {
+  Rect _shareOriginRect(BuildContext btnContext) {
+    final box = btnContext.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize && box.size.width > 0 && box.size.height > 0) {
+      return box.localToGlobal(Offset.zero) & box.size;
+    }
+    final size = MediaQuery.sizeOf(context);
+    return Rect.fromLTWH(size.width / 2, size.height / 2, 1, 1);
+  }
+
+  Future<void> _exportGrades({
+    required bool excel,
+    required Rect shareOrigin,
+  }) async {
     final exams = widget.controller.exams.where((e) {
       if (_exportSemester != null && e.semester != _exportSemester) return false;
       return true;
@@ -109,9 +121,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final label = _exportSemester != null ? 'Sem$_exportSemester' : 'AllSemesters';
     try {
       if (excel) {
-        await RosterExportService.exportAndShareExcel(exams: exams, label: label);
+        await RosterExportService.exportAndShareExcel(
+          exams: exams,
+          label: label,
+          sharePositionOrigin: shareOrigin,
+        );
       } else {
-        await RosterExportService.exportAndShareCsv(exams: exams, label: label);
+        await RosterExportService.exportAndShareCsv(
+          exams: exams,
+          label: label,
+          sharePositionOrigin: shareOrigin,
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -172,18 +192,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Row(
                         children: [
                           Expanded(
-                            child: FilledButton.icon(
-                              onPressed: () => _exportGrades(excel: true),
-                              icon: const Icon(Icons.grid_on),
-                              label: const Text('Export Excel (.xlsx)'),
+                            child: Builder(
+                              builder: (btnCtx) => FilledButton.icon(
+                                onPressed: () => _exportGrades(
+                                  excel: true,
+                                  shareOrigin: _shareOriginRect(btnCtx),
+                                ),
+                                icon: const Icon(Icons.grid_on),
+                                label: const Text('Export Excel (.xlsx)'),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _exportGrades(excel: false),
-                              icon: const Icon(Icons.description_outlined),
-                              label: const Text('Export CSV'),
+                            child: Builder(
+                              builder: (btnCtx) => OutlinedButton.icon(
+                                onPressed: () => _exportGrades(
+                                  excel: false,
+                                  shareOrigin: _shareOriginRect(btnCtx),
+                                ),
+                                icon: const Icon(Icons.description_outlined),
+                                label: const Text('Export CSV'),
+                              ),
                             ),
                           ),
                         ],

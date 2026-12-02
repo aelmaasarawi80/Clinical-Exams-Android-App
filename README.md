@@ -43,3 +43,29 @@ Paperless clinical exam grading system built directly from `Clinical Grading Rub
    ```
 3. Your installable APK will be at:
    `endo_rubric_app\build\app\outputs\flutter-apk\app-release.apk`
+
+## Building & Installing the iOS App (iPhone & iPad from Windows)
+
+No Mac is required — GitHub Actions builds the unsigned iOS `.ipa` on a cloud macOS runner, and you install it onto your iPhone/iPad from Windows using **Sideloadly** (free Apple ID).
+
+### Step 1 — Build the Unsigned `.ipa` on GitHub
+1. Push the updated repository (including `.github/workflows/build-ios-ipa.yml` and `endo_rubric_app/`) to GitHub.
+2. Open the **Actions** tab → **Build MSA Endodontics iOS IPA (Unsigned)** → click **Run workflow**.
+3. Wait for the `macos-latest` job to complete (typically ~6–10 minutes), then download the **`MSA-Endodontics-Rubric-iOS-IPA`** artifact.
+4. Unzip the downloaded archive to extract **`MSA-Endodontics-Rubric-unsigned.ipa`**.
+
+### Step 2 — Install on iPhone / iPad via Sideloadly (Windows)
+1. Install **iTunes** (non-Microsoft Store version from Apple) and **iCloud** for Windows if not already installed, then install **Sideloadly** (`sideloadly.io`).
+2. Connect your iPhone or iPad to your Windows PC via USB and tap **Trust This Computer** on the device.
+3. Open **Sideloadly**:
+   - Select your connected iPhone/iPad under **iDevice**.
+   - Drag and drop **`MSA-Endodontics-Rubric-unsigned.ipa`** into the IPA box.
+   - Enter your **Apple ID** (free Apple ID works; a secondary Apple ID is fine too) and click **Start**.
+4. Once installed on your iPhone/iPad:
+   - Trust your profile: **Settings → General → VPN & Device Management → [Your Apple ID] → Trust**.
+   - On **iOS 16+**, enable Developer Mode if prompted: **Settings → Privacy & Security → Developer Mode → On** (requires one restart).
+5. Launch **MSA Endo Rubric** and connect your Google Sheets Web App URL + Department Secret in Settings (same backend as Android).
+
+### Important Notes for Free Apple ID Sideloading
+- **7-Day Re-sign Window:** Apple expires free-signed apps after 7 days. Enable **Wi-Fi Refresh** in Sideloadly (or reconnect via USB once a week) to refresh the signature — your local exams, roster, and cached radiographs are preserved across refreshes.
+- **Upgrading to Permanent / Department-Wide Distribution:** Whenever the department decides to use an **Apple Developer Program ($99/year)** account, the same codebase can be published to **TestFlight** or as an **Unlisted App Store** app so staff install via a single link with no 7-day refreshes.

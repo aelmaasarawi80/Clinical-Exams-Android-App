@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
@@ -188,6 +189,7 @@ class RosterExportService {
   static Future<String> exportAndShareExcel({
     required List<RubricExam> exams,
     String label = 'All',
+    Rect? sharePositionOrigin,
   }) async {
     final excel = Excel.createExcel();
     final defaultSheet = excel.getDefaultSheet() ?? 'Sheet1';
@@ -268,6 +270,7 @@ class RosterExportService {
     await Share.shareXFiles(
       [XFile(filePath)],
       subject: 'MSA Endodontics Clinical Exam Grades ($label)',
+      sharePositionOrigin: sharePositionOrigin,
     );
     return filePath;
   }
@@ -276,6 +279,7 @@ class RosterExportService {
   static Future<String> exportAndShareCsv({
     required List<RubricExam> exams,
     String label = 'All',
+    Rect? sharePositionOrigin,
   }) async {
     final sorted = List<RubricExam>.from(exams)
       ..sort((a, b) {
@@ -325,6 +329,7 @@ class RosterExportService {
     await Share.shareXFiles(
       [XFile(filePath)],
       subject: 'MSA Endodontics Clinical Exam Grades CSV ($label)',
+      sharePositionOrigin: sharePositionOrigin,
     );
     return filePath;
   }

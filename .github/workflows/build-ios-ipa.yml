@@ -1,0 +1,60 @@
+name: Build MSA Endodontics iOS IPA (Unsigned)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.2'
+          channel: 'stable'
+          cache: true
+
+      - name: Ensure iOS platform files exist
+        working-directory: endo_rubric_app
+        run: |
+          if [ ! -d ios/Runner.xcodeproj ]; then
+            flutter create --org eg.edu.msa.endo --project-name endo_rubric_app --platforms=android,ios .
+          fi
+
+      - name: Configure iOS Info.plist and deployment target
+        working-directory: endo_rubric_app
+        run: |
+          python3 scripts/configure_platforms.py
+
+      - name: Install Dart dependencies
+        working-directory: endo_rubric_app
+        run: flutter pub get
+
+      - name: Run unit tests
+        working-directory: endo_rubric_app
+        run: flutter test
+
+      - name: Build iOS Release (No Codesign)
+        working-directory: endo_rubric_app
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned .ipa for Sideloadly / AltStore
+        working-directory: endo_rubric_app
+        run: |
+          rm -rf build/ios/ipa
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          (cd build/ios/ipa && zip -r -y MSA-Endodontics-Rubric-unsigned.ipa Payload)
+          ls -lh build/ios/ipa/MSA-Endodontics-Rubric-unsigned.ipa
+
+      - name: Upload unsigned iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSA-Endodontics-Rubric-iOS-IPA
+          path: endo_rubric_app/build/ios/ipa/MSA-Endodontics-Rubric-unsigned.ipa

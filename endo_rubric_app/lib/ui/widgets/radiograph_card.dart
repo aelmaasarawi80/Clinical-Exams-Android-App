@@ -2,13 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
+import '../../data/radiograph_storage.dart';
 import '../theme/app_theme.dart';
 
 /// Card for attaching ONE composite image containing all case radiographs.
-class RadiographCard extends StatelessWidget {
+class RadiographCard extends StatefulWidget {
   final String examId;
   final String localPath;
   final String driveUrl;
@@ -26,6 +25,51 @@ class RadiographCard extends StatelessWidget {
     required this.onImageRemoved,
   });
 
+  @override
+  State<RadiographCard> createState() => _RadiographCardState();
+}
+
+class _RadiographCardState extends State<RadiographCard> {
+  File? _resolvedFile;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveLocalFile();
+  }
+
+  @override
+  void didUpdateWidget(covariant RadiographCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.localPath != widget.localPath) {
+      _resolveLocalFile();
+    }
+  }
+
+  Future<void> _resolveLocalFile() async {
+    if (widget.localPath.isEmpty) {
+      if (mounted && _resolvedFile != null) {
+        setState(() => _resolvedFile = null);
+      }
+      return;
+    }
+
+    // Fast synchronous check first to avoid flicker when path is unchanged.
+    final direct = File(widget.localPath);
+    if (direct.existsSync()) {
+      if (mounted && _resolvedFile?.path != direct.path) {
+        setState(() => _resolvedFile = direct);
+      }
+      return;
+    }
+
+    // Fallback for iOS when app container UUID changes after re-signing/updates.
+    final resolved = await RadiographStorage.resolveFile(widget.localPath);
+    if (mounted) {
+      setState(() => _resolvedFile = resolved);
+    }
+  }
+
   Future<void> _pickImage(BuildContext context, ImageSource source) async {
     try {
       final picker = ImagePicker();
@@ -37,19 +81,11 @@ class RadiographCard extends StatelessWidget {
       );
       if (picked == null) return;
 
-      final docs = await getApplicationDocumentsDirectory();
-      final radioDir = Directory(p.join(docs.path, 'radiographs'));
-      if (!await radioDir.exists()) {
-        await radioDir.create(recursive: true);
-      }
-
-      final ext = p.extension(picked.path).isNotEmpty ? p.extension(picked.path) : '.jpg';
-      final destPath = p.join(
-        radioDir.path,
-        '${examId}_${DateTime.now().millisecondsSinceEpoch}$ext',
+      final destPath = await RadiographStorage.savePickedImage(
+        picked: picked,
+        examId: widget.examId,
       );
-      await File(picked.path).copy(destPath);
-      onImageAttached(destPath);
+      widget.onImageAttached(destPath);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -83,8 +119,9 @@ class RadiographCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasLocalFile = localPath.isNotEmpty && File(localPath).existsSync();
-    final hasDrive = driveUrl.isNotEmpty;
+    final localFile = _resolvedFile;
+    final hasLocalFile = localFile != null && localFile.existsSync();
+    final hasDrive = widget.driveUrl.isNotEmpty;
 
     return Card(
       child: Padding(
@@ -123,13 +160,13 @@ class RadiographCard extends StatelessWidget {
             const SizedBox(height: 14),
             if (hasLocalFile) ...[
               GestureDetector(
-                onTap: () => _openFullscreen(context, File(localPath)),
+                onTap: () => _openFullscreen(context, localFile),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Stack(
                     children: [
                       Image.file(
-                        File(localPath),
+                        localFile,
                         width: double.infinity,
                         height: 220,
                         fit: BoxFit.cover,
@@ -168,18 +205,18 @@ class RadiographCard extends StatelessWidget {
                 child: Row(
                   children: [
                     Icon(
-                      needsUpload
+                      widget.needsUpload
                           ? Icons.cloud_upload_outlined
-                          : (hasDrive ? Icons.cloud_done_outlined : Icons.phone_android),
+                          : (hasDrive ? Icons.cloud_done_outlined : Icons.smartphone_outlined),
                       size: 18,
-                      color: needsUpload
+                      color: widget.needsUpload
                           ? AppTheme.warning
                           : (hasDrive ? AppTheme.success : AppTheme.navy),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        needsUpload
+                        widget.needsUpload
                             ? 'Saved on device — will upload to Google Drive on next sync'
                             : (hasDrive
                                 ? 'Uploaded to Google Drive'
@@ -187,7 +224,7 @@ class RadiographCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
-                          color: needsUpload
+                          color: widget.needsUpload
                               ? AppTheme.warning
                               : (hasDrive ? AppTheme.success : AppTheme.navy),
                         ),
@@ -195,7 +232,7 @@ class RadiographCard extends StatelessWidget {
                     ),
                     if (hasLocalFile || hasDrive)
                       TextButton.icon(
-                        onPressed: onImageRemoved,
+                        onPressed: widget.onImageRemoved,
                         icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.danger),
                         label: const Text('Remove', style: TextStyle(color: AppTheme.danger)),
                       ),

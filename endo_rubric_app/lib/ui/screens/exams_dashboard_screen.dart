@@ -69,7 +69,19 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
     }
   }
 
-  Future<void> _exportFiltered({required bool asExcel}) async {
+  Rect _shareOriginRect(BuildContext btnContext) {
+    final box = btnContext.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize && box.size.width > 0 && box.size.height > 0) {
+      return box.localToGlobal(Offset.zero) & box.size;
+    }
+    final size = MediaQuery.sizeOf(context);
+    return Rect.fromLTWH(size.width - 64, 56, 40, 40);
+  }
+
+  Future<void> _exportFiltered({
+    required bool asExcel,
+    required Rect shareOrigin,
+  }) async {
     final list = _filteredExams;
     if (list.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -80,9 +92,17 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
     final label = _semesterFilter != null ? 'Sem$_semesterFilter' : 'AllSemesters';
     try {
       if (asExcel) {
-        await RosterExportService.exportAndShareExcel(exams: list, label: label);
+        await RosterExportService.exportAndShareExcel(
+          exams: list,
+          label: label,
+          sharePositionOrigin: shareOrigin,
+        );
       } else {
-        await RosterExportService.exportAndShareCsv(exams: list, label: label);
+        await RosterExportService.exportAndShareCsv(
+          exams: list,
+          label: label,
+          sharePositionOrigin: shareOrigin,
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -109,14 +129,19 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
           ],
         ),
         actions: [
-          PopupMenuButton<String>(
-            tooltip: 'Export Grades',
-            icon: const Icon(Icons.file_download_outlined),
-            onSelected: (v) => _exportFiltered(asExcel: v == 'xlsx'),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'xlsx', child: Text('Export Excel (.xlsx)')),
-              PopupMenuItem(value: 'csv', child: Text('Export CSV (.csv)')),
-            ],
+          Builder(
+            builder: (btnCtx) => PopupMenuButton<String>(
+              tooltip: 'Export Grades',
+              icon: const Icon(Icons.file_download_outlined),
+              onSelected: (v) => _exportFiltered(
+                asExcel: v == 'xlsx',
+                shareOrigin: _shareOriginRect(btnCtx),
+              ),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'xlsx', child: Text('Export Excel (.xlsx)')),
+                PopupMenuItem(value: 'csv', child: Text('Export CSV (.csv)')),
+              ],
+            ),
           ),
           IconButton(
             tooltip: 'Sync with Google Sheets',

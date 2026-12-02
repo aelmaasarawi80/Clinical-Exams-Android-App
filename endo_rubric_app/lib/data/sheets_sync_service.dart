@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../models/rubric_exam.dart';
 import '../models/staff_member.dart';
 import '../models/student.dart';
+import 'radiograph_storage.dart';
 
 class SheetsApiException implements Exception {
   final String message;
@@ -175,13 +176,13 @@ class SheetsSyncService {
     required RubricExam exam,
     required String localFilePath,
   }) async {
-    final file = File(localFilePath);
-    if (!await file.exists()) {
+    final file = await RadiographStorage.resolveFile(localFilePath);
+    if (file == null) {
       throw SheetsApiException('Local radiograph image file was not found.');
     }
     final bytes = await file.readAsBytes();
     final base64Data = base64Encode(bytes);
-    final lower = localFilePath.toLowerCase();
+    final lower = file.path.toLowerCase();
     final mimeType = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
 
     final res = await _postAction(
