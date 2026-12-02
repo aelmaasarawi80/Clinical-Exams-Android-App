@@ -1,0 +1,15 @@
+# Flutter / Dart build artifacts
+endo_rubric_app/.dart_tool/
+endo_rubric_app/.packages
+endo_rubric_app/build/
+endo_rubric_app/.flutter-plugins
+endo_rubric_app/.flutter-plugins-dependencies
+endo_rubric_app/android/
+endo_rubric_app/ios/
+
+# IDE & OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
