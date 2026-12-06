@@ -349,8 +349,33 @@ class _RosterScreenState extends State<RosterScreen> {
                           ),
                           trailing: IconButton(
                             icon: const Icon(Icons.delete_outline, color: Color(0xFF94A3B8)),
-                            onPressed: () =>
-                                widget.controller.deleteStudent(st.compositeKey),
+                            onPressed: () async {
+                              final yes = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text('Delete Student?'),
+                                  content: Text(
+                                    'Remove ${st.studentName} (${st.studentId}) from the roster and Google Sheets?',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx, false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: AppTheme.danger,
+                                      ),
+                                      onPressed: () => Navigator.pop(ctx, true),
+                                      child: const Text('Delete'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (yes == true) {
+                                await widget.controller.deleteStudent(st.compositeKey);
+                              }
+                            },
                           ),
                         ),
                       );

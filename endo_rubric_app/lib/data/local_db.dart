@@ -14,8 +14,17 @@ class LocalDb {
     final dbPath = p.join(dbDir, 'msa_endo_rubric.db');
     _db = await openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE pending_deletes (
+            entity_type TEXT NOT NULL,
+            entity_key TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (entity_type, entity_key)
+          )
+        ''');
+
         await db.execute('''
           CREATE TABLE staff_directory (
             email TEXT PRIMARY KEY,
@@ -108,9 +117,67 @@ class LocalDb {
             }
           }
         }
+        if (oldVersion < 3) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS pending_deletes (
+              entity_type TEXT NOT NULL,
+              entity_key TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              PRIMARY KEY (entity_type, entity_key)
+            )
+          ''');
+        }
       },
     );
     return _db!;
+  }
+
+  // ---- Pending Deletes Queue ----
+
+  static Future<void> queueDelete(String entityType, String entityKey) async {
+    final db = await database;
+    await db.insert(
+      'pending_deletes',
+      {
+        'entity_type': entityType,
+        'entity_key': entityKey,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  static Future<List<({String entityType, String entityKey})>> getPendingDeletes() async {
+    final db = await database;
+    final rows = await db.query('pending_deletes', orderBy: 'created_at ASC');
+    return rows
+        .map(
+          (r) => (
+            entityType: (r['entity_type'] ?? '').toString(),
+            entityKey: (r['entity_key'] ?? '').toString(),
+          ),
+        )
+        .toList();
+  }
+
+  static Future<Set<String>> getPendingDeleteKeys(String entityType) async {
+    final db = await database;
+    final rows = await db.query(
+      'pending_deletes',
+      columns: ['entity_key'],
+      where: 'entity_type = ?',
+      whereArgs: [entityType],
+    );
+    return rows.map((r) => (r['entity_key'] ?? '').toString()).toSet();
+  }
+
+  static Future<void> clearPendingDelete(String entityType, String entityKey) async {
+    final db = await database;
+    await db.delete(
+      'pending_deletes',
+      where: 'entity_type = ? AND entity_key = ?',
+      whereArgs: [entityType, entityKey],
+    );
   }
 
   // ---- Staff Directory ----

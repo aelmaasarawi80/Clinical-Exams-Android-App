@@ -195,7 +195,7 @@ function doGet(e) {
   return jsonResponse_({
     ok: true,
     service: 'MSA Endodontics Clinical Rubric API',
-    version: '2.0.0',
+    version: '2.1.0',
     message: 'Use POST with action and api_secret.',
   });
 }
@@ -224,6 +224,10 @@ function doPost(e) {
         return jsonResponse_(handleSyncStudents_(payload));
       case 'upsert_exam':
         return jsonResponse_(handleUpsertExam_(payload));
+      case 'delete_exam':
+        return jsonResponse_(handleDeleteExam_(payload));
+      case 'delete_student':
+        return jsonResponse_(handleDeleteStudent_(payload));
       case 'upload_radiograph':
         return jsonResponse_(handleUploadRadiograph_(payload));
       default:
@@ -640,6 +644,86 @@ function handleUploadRadiograph_(payload) {
       file_url: fileUrl,
       file_name: fileName,
     };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteExam_(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    initializeWorkspace();
+    const examId = String(payload.exam_id || '').trim();
+    if (!examId) {
+      return { ok: false, error: 'Missing exam_id to delete.' };
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEET_EXAMS);
+    const headers = getSheetHeaders_(sheet);
+    const idCol = headers.indexOf('exam_id') + 1;
+    const fidCol = headers.indexOf('radiograph_file_id') + 1;
+    const lastRow = sheet.getLastRow();
+    let deleted = 0;
+
+    if (lastRow >= 2 && idCol > 0) {
+      const idValues = sheet.getRange(2, idCol, lastRow - 1, 1).getValues();
+      for (let i = idValues.length - 1; i >= 0; i--) {
+        if (String(idValues[i][0]).trim() === examId) {
+          const rowNum = i + 2;
+          if (fidCol > 0) {
+            const fileId = String(sheet.getRange(rowNum, fidCol).getValue() || '').trim();
+            if (fileId) {
+              try {
+                DriveApp.getFileById(fileId).setTrashed(true);
+              } catch (e) {}
+            }
+          }
+          sheet.deleteRow(rowNum);
+          deleted++;
+        }
+      }
+    }
+
+    return { ok: true, exam_id: examId, deleted: deleted };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteStudent_(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    initializeWorkspace();
+    const studentId = String(payload.student_id || '').trim();
+    const semester = String(payload.semester || '').trim();
+    if (!studentId) {
+      return { ok: false, error: 'Missing student_id to delete.' };
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEET_STUDENTS);
+    const headers = getSheetHeaders_(sheet);
+    const idCol = headers.indexOf('student_id') + 1;
+    const semCol = headers.indexOf('semester') + 1;
+    const lastRow = sheet.getLastRow();
+    let deleted = 0;
+
+    if (lastRow >= 2 && idCol > 0) {
+      const values = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+      for (let i = values.length - 1; i >= 0; i--) {
+        const rowId = String(values[i][idCol - 1] || '').trim();
+        const rowSem = semCol > 0 ? String(values[i][semCol - 1] || '').trim() : '';
+        if (rowId === studentId && (!semester || rowSem === semester)) {
+          sheet.deleteRow(i + 2);
+          deleted++;
+        }
+      }
+    }
+
+    return { ok: true, student_id: studentId, semester: semester, deleted: deleted };
   } finally {
     lock.releaseLock();
   }

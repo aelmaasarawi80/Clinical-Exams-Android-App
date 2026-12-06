@@ -177,6 +177,33 @@ class SheetsSyncService {
     );
   }
 
+  Future<void> deleteExam({
+    required String scriptUrl,
+    required String apiSecret,
+    required String examId,
+  }) async {
+    await _postAction(
+      scriptUrl: scriptUrl,
+      apiSecret: apiSecret,
+      action: 'delete_exam',
+      extra: {'exam_id': examId},
+    );
+  }
+
+  Future<void> deleteStudent({
+    required String scriptUrl,
+    required String apiSecret,
+    required String studentId,
+    required int semester,
+  }) async {
+    await _postAction(
+      scriptUrl: scriptUrl,
+      apiSecret: apiSecret,
+      action: 'delete_student',
+      extra: {'student_id': studentId, 'semester': semester},
+    );
+  }
+
   Future<({String fileId, String fileUrl})> uploadRadiograph({
     required String scriptUrl,
     required String apiSecret,

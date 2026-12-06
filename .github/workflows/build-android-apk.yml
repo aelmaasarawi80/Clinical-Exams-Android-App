@@ -42,6 +42,10 @@ jobs:
         working-directory: endo_rubric_app
         run: flutter pub get
 
+      - name: Generate MSA app launcher icons
+        working-directory: endo_rubric_app
+        run: dart run flutter_launcher_icons
+
       - name: Run unit tests
         working-directory: endo_rubric_app
         run: flutter test

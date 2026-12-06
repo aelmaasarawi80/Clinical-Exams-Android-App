@@ -385,9 +385,9 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Local Exam?'),
+        title: const Text('Delete Exam?'),
         content: Text(
-          'Remove ${exam.studentName} (${exam.studentId}) from this device?',
+          'Permanently remove ${exam.studentName} (${exam.studentId}) from this device and Google Sheets?',
         ),
         actions: [
           TextButton(

@@ -17,6 +17,7 @@ class AppController extends ChangeNotifier {
   List<StaffMember> _staffDirectory = [];
   List<RubricExam> _exams = [];
   List<StudentRecord> _students = [];
+  int _pendingDeletesCount = 0;
   bool _isLoading = true;
   bool _isSyncing = false;
   String? _lastSyncError;
@@ -39,9 +40,11 @@ class AppController extends ChangeNotifier {
   String? get lastSyncSummary => _lastSyncSummary;
   bool get isCloudConfigured => settings.isCloudConfigured;
 
-  int get pendingSyncCount => _exams
-      .where((e) => e.syncStatus != 'synced' || e.radiographNeedsUpload)
-      .length;
+  int get pendingSyncCount =>
+      _exams
+          .where((e) => e.syncStatus != 'synced' || e.radiographNeedsUpload)
+          .length +
+      _pendingDeletesCount;
 
   /// Exams waiting for the currently logged-in Examiner (or all pending exams for Coordinator/Admin).
   List<RubricExam> get pendingApprovalsForCurrentStaff {
@@ -73,6 +76,7 @@ class AppController extends ChangeNotifier {
     _staffDirectory = await LocalDb.getStaffDirectory();
     _exams = await LocalDb.getAllExams();
     _students = await LocalDb.getAllStudents();
+    _pendingDeletesCount = (await LocalDb.getPendingDeletes()).length;
 
     _isLoading = false;
     notifyListeners();
@@ -219,14 +223,26 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteExam(String examId) async {
     await LocalDb.deleteExam(examId);
+    if (settings.isCloudConfigured) {
+      await LocalDb.queueDelete('exam', examId);
+    }
     _exams = await LocalDb.getAllExams();
+    _pendingDeletesCount = (await LocalDb.getPendingDeletes()).length;
     notifyListeners();
+
+    if (settings.isCloudConfigured) {
+      syncNow(silent: true);
+    }
   }
 
   Future<void> addOrImportStudents(List<StudentRecord> incoming) async {
+    for (final s in incoming) {
+      await LocalDb.clearPendingDelete('student', s.compositeKey);
+    }
     await LocalDb.upsertStudents(incoming);
     await settings.setStudentsDirtySync(true);
     _students = await LocalDb.getAllStudents();
+    _pendingDeletesCount = (await LocalDb.getPendingDeletes()).length;
     notifyListeners();
 
     if (settings.isCloudConfigured) {
@@ -236,8 +252,16 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteStudent(String compositeKey) async {
     await LocalDb.deleteStudent(compositeKey);
+    if (settings.isCloudConfigured) {
+      await LocalDb.queueDelete('student', compositeKey);
+    }
     _students = await LocalDb.getAllStudents();
+    _pendingDeletesCount = (await LocalDb.getPendingDeletes()).length;
     notifyListeners();
+
+    if (settings.isCloudConfigured) {
+      syncNow(silent: true);
+    }
   }
 
   Future<Map<String, dynamic>> testCloudConnection({
@@ -269,6 +293,45 @@ class AppController extends ChangeNotifier {
       final secret = settings.apiSecret;
       int uploadedExams = 0;
       int uploadedImages = 0;
+      int deletedRemote = 0;
+      String? deleteWarning;
+
+      // 0. Push any pending deletions FIRST so deleted records never resurrect on pull
+      final pendingDeletes = await LocalDb.getPendingDeletes();
+      for (final item in pendingDeletes) {
+        try {
+          if (item.entityType == 'exam') {
+            await syncService.deleteExam(
+              scriptUrl: url,
+              apiSecret: secret,
+              examId: item.entityKey,
+            );
+            await LocalDb.clearPendingDelete(item.entityType, item.entityKey);
+            deletedRemote++;
+          } else if (item.entityType == 'student') {
+            final parts = item.entityKey.split('|');
+            final studentId = parts.isNotEmpty ? parts[0] : item.entityKey;
+            final semester = parts.length > 1 ? (int.tryParse(parts[1]) ?? 8) : 8;
+            await syncService.deleteStudent(
+              scriptUrl: url,
+              apiSecret: secret,
+              studentId: studentId,
+              semester: semester,
+            );
+            await LocalDb.clearPendingDelete(item.entityType, item.entityKey);
+            deletedRemote++;
+          }
+        } on SheetsApiException catch (e) {
+          // If server Apps Script hasn't been updated to v2.1 yet, keep delete queued locally
+          // so the record stays hidden on this device while alerting the user.
+          if (e.message.toLowerCase().contains('unknown action')) {
+            deleteWarning =
+                'Update Google Apps Script (Code.gs v2.1) and redeploy to permanently remove deleted rows from Google Sheets.';
+          } else {
+            rethrow;
+          }
+        }
+      }
 
       // 1. Push any pending exams & radiograph images
       final pending = await LocalDb.getPendingSyncExams();
@@ -328,16 +391,38 @@ class AppController extends ChangeNotifier {
         apiSecret: secret,
       );
 
+      final blockedExamDeletes = await LocalDb.getPendingDeleteKeys('exam');
+      final blockedStudentDeletes = await LocalDb.getPendingDeleteKeys('student');
+
       if (pulled.staff.isNotEmpty) {
         await LocalDb.replaceStaffDirectory(pulled.staff);
       }
-      if (pulled.students.isNotEmpty) {
-        await LocalDb.upsertStudents(pulled.students);
+
+      final filteredRemoteStudents = pulled.students
+          .where((s) => !blockedStudentDeletes.contains(s.compositeKey))
+          .toList();
+      if (filteredRemoteStudents.isNotEmpty) {
+        await LocalDb.upsertStudents(filteredRemoteStudents);
+      }
+      // Remove locally cached students that were deleted in Google Sheets
+      if (!settings.studentsDirtySync) {
+        final remoteStudentKeys =
+            filteredRemoteStudents.map((s) => s.compositeKey).toSet();
+        final currentLocalStudents = await LocalDb.getAllStudents();
+        for (final localSt in currentLocalStudents) {
+          if (!remoteStudentKeys.contains(localSt.compositeKey)) {
+            await LocalDb.deleteStudent(localSt.compositeKey);
+          }
+        }
       }
 
+      final remoteExamIds = <String>{};
       for (final raw in pulled.rawExams) {
-        final examId = (raw['exam_id'] ?? '').toString();
+        final examId = (raw['exam_id'] ?? '').toString().trim();
         if (examId.isEmpty) continue;
+        if (blockedExamDeletes.contains(examId)) continue;
+        remoteExamIds.add(examId);
+
         final local = await LocalDb.getExamById(examId);
         if (local != null &&
             (local.syncStatus != 'synced' || local.radiographNeedsUpload)) {
@@ -352,15 +437,28 @@ class AppController extends ChangeNotifier {
         await LocalDb.upsertExam(remoteExam);
       }
 
+      // Remove locally synced exams that were deleted remotely (on another device or in Sheets)
+      final currentLocalExams = await LocalDb.getAllExams();
+      for (final localEx in currentLocalExams) {
+        if (localEx.syncStatus == 'synced' &&
+            !localEx.radiographNeedsUpload &&
+            !remoteExamIds.contains(localEx.examId)) {
+          await LocalDb.deleteExam(localEx.examId);
+        }
+      }
+
       _staffDirectory = await LocalDb.getStaffDirectory();
       _exams = await LocalDb.getAllExams();
       _students = await LocalDb.getAllStudents();
+      _pendingDeletesCount = (await LocalDb.getPendingDeletes()).length;
       final nowIso = DateTime.now().toIso8601String();
       await settings.setLastSyncIso(nowIso);
+      _lastSyncError = deleteWarning;
       _lastSyncSummary =
-          'Synced (${pulled.rawExams.length} exams, ${pulled.staff.length} staff'
+          'Synced (${remoteExamIds.length} exams, ${pulled.staff.length} staff'
           '${uploadedExams > 0 ? ', ↑$uploadedExams exams' : ''}'
-          '${uploadedImages > 0 ? ', ↑$uploadedImages radiographs' : ''})';
+          '${uploadedImages > 0 ? ', ↑$uploadedImages radiographs' : ''}'
+          '${deletedRemote > 0 ? ', ✕$deletedRemote deleted' : ''})';
       _isSyncing = false;
       notifyListeners();
       return true;
