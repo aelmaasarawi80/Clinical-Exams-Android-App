@@ -14,6 +14,7 @@ class RadiographCard extends StatefulWidget {
   final bool needsUpload;
   final ValueChanged<String> onImageAttached;
   final VoidCallback onImageRemoved;
+  final bool readOnly;
 
   const RadiographCard({
     super.key,
@@ -23,6 +24,7 @@ class RadiographCard extends StatefulWidget {
     required this.needsUpload,
     required this.onImageAttached,
     required this.onImageRemoved,
+    this.readOnly = false,
   });
 
   @override
@@ -227,7 +229,7 @@ class _RadiographCardState extends State<RadiographCard> {
                         ),
                       ),
                     ),
-                    if (hasLocalImage || hasDrive)
+                    if (!widget.readOnly && (hasLocalImage || hasDrive))
                       TextButton.icon(
                         onPressed: _handleRemove,
                         icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.danger),
@@ -236,25 +238,26 @@ class _RadiographCardState extends State<RadiographCard> {
                   ],
                 ),
               ),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => _pickImage(context, ImageSource.camera),
-                    icon: const Icon(Icons.camera_alt_outlined),
-                    label: Text(hasLocalImage || hasDrive ? 'Retake Photo' : 'Take Photo'),
+            if (!widget.readOnly)
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => _pickImage(context, ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: Text(hasLocalImage || hasDrive ? 'Retake Photo' : 'Take Photo'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickImage(context, ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: Text(hasLocalImage || hasDrive ? 'Replace File' : 'From Gallery'),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pickImage(context, ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: Text(hasLocalImage || hasDrive ? 'Replace File' : 'From Gallery'),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
       ),

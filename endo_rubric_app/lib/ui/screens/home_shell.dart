@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../state/app_controller.dart';
 import '../theme/app_theme.dart';
+import 'analytics_dashboard_screen.dart';
 import 'approvals_screen.dart';
 import 'exams_dashboard_screen.dart';
 import 'roster_screen.dart';
@@ -26,6 +27,7 @@ class _HomeShellState extends State<HomeShell> {
         widget.controller.pendingApprovalsForCurrentStaff.length;
 
     final pages = <Widget>[
+      if (canApprove) AnalyticsDashboardScreen(controller: widget.controller),
       if (canApprove) ApprovalsScreen(controller: widget.controller),
       ExamsDashboardScreen(controller: widget.controller),
       RosterScreen(controller: widget.controller),
@@ -46,6 +48,12 @@ class _HomeShellState extends State<HomeShell> {
               labelType: NavigationRailLabelType.all,
               indicatorColor: AppTheme.navy.withOpacity(0.12),
               destinations: [
+                if (canApprove)
+                  const NavigationRailDestination(
+                    icon: Icon(Icons.bar_chart_outlined),
+                    selectedIcon: Icon(Icons.bar_chart, color: AppTheme.navy),
+                    label: Text('Dashboard'),
+                  ),
                 if (canApprove)
                   NavigationRailDestination(
                     icon: Badge(
@@ -90,6 +98,12 @@ class _HomeShellState extends State<HomeShell> {
         selectedIndex: safeIndex,
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: [
+          if (canApprove)
+            const NavigationDestination(
+              icon: Icon(Icons.bar_chart_outlined),
+              selectedIcon: Icon(Icons.bar_chart),
+              label: 'Dashboard',
+            ),
           if (canApprove)
             NavigationDestination(
               icon: Badge(

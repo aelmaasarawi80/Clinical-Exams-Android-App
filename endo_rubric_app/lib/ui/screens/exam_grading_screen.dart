@@ -83,6 +83,12 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
   StaffMember? get _currentStaff => widget.controller.currentStaff;
   String get _staffName => _currentStaff?.name ?? 'Staff';
   String get _staffEmail => _currentStaff?.email ?? '';
+  bool get _isLockedForCurrentUser => !_exam.canBeEditedBy(_currentStaff);
+  String get _approverDisplay => _exam.approvedBy.isNotEmpty
+      ? _exam.approvedBy
+      : (_exam.assignedExaminerName.isNotEmpty
+          ? _exam.assignedExaminerName
+          : 'the approving examiner');
 
   String _formatTimestamp(String iso) {
     if (iso.trim().isEmpty) return 'Not recorded';
@@ -94,6 +100,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
   }
 
   void _mutateExam(RubricExam Function(RubricExam current) updater, {String? auditSection}) {
+    if (_isLockedForCurrentUser) return;
     setState(() {
       var next = updater(_exam);
       if (auditSection != null) {
@@ -111,6 +118,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
   }
 
   Future<void> _saveDraft() async {
+    if (_isLockedForCurrentUser) return;
     setState(() => _isSaving = true);
     final updated = _exam.copyWith(
       notes: _notesCtrl.text.trim(),
@@ -136,6 +144,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
   }
 
   Future<void> _finishAndSendForApproval() async {
+    if (_isLockedForCurrentUser) return;
     final examinerName = _examinerCustomCtrl.text.trim();
     if (examinerName.isEmpty) {
       final picked = await _promptSelectExaminerDialog();
@@ -176,6 +185,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
   }
 
   Future<void> _approveAsExaminer() async {
+    if (_isLockedForCurrentUser) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -607,39 +617,41 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _exam.isExamStarted ? AppTheme.navy : AppTheme.teal,
-                    ),
-                    onPressed: () {
-                      final nowIso = DateTime.now().toUtc().toIso8601String();
-                      _mutateExam(
-                        (cur) => cur.copyWith(
-                          examStartedAt: nowIso,
-                          assistantStaffName: _assistantCtrl.text.trim().isNotEmpty
-                              ? _assistantCtrl.text.trim()
-                              : _staffName,
-                        ),
-                      );
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Exam start timestamp recorded: ${_formatTimestamp(nowIso)}',
+                if (!_isLockedForCurrentUser) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _exam.isExamStarted ? AppTheme.navy : AppTheme.teal,
+                      ),
+                      onPressed: () {
+                        final nowIso = DateTime.now().toUtc().toIso8601String();
+                        _mutateExam(
+                          (cur) => cur.copyWith(
+                            examStartedAt: nowIso,
+                            assistantStaffName: _assistantCtrl.text.trim().isNotEmpty
+                                ? _assistantCtrl.text.trim()
+                                : _staffName,
                           ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: Text(
-                      _exam.isExamStarted
-                          ? 'Update Exam Start Timestamp to Now'
-                          : 'Mark Exam as Started Now',
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Exam start timestamp recorded: ${_formatTimestamp(nowIso)}',
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: Text(
+                        _exam.isExamStarted
+                            ? 'Update Exam Start Timestamp to Now'
+                            : 'Mark Exam as Started Now',
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -671,12 +683,14 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
                       return ChoiceChip(
                         label: Text('${s.name} (${s.roleDisplayName})'),
                         selected: selected,
-                        onSelected: (_) {
-                          _diagnosisCtrl.text = s.name;
-                          _mutateExam(
-                            (cur) => cur.copyWith(diagnosisConfirmedBy: s.name),
-                          );
-                        },
+                        onSelected: _isLockedForCurrentUser
+                            ? null
+                            : (_) {
+                                _diagnosisCtrl.text = s.name;
+                                _mutateExam(
+                                  (cur) => cur.copyWith(diagnosisConfirmedBy: s.name),
+                                );
+                              },
                       );
                     }).toList(),
                   ),
@@ -684,6 +698,8 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _diagnosisCtrl,
+                  enabled: !_isLockedForCurrentUser,
+                  readOnly: _isLockedForCurrentUser,
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
                     labelText: 'Diagnosis Confirmed By',
@@ -696,6 +712,8 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: _assistantCtrl,
+                  enabled: !_isLockedForCurrentUser,
+                  readOnly: _isLockedForCurrentUser,
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
                     labelText: 'Assistant Staff Entering Marks',
@@ -797,16 +815,18 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        onSelected: (_) {
-                          _examinerCustomCtrl.text = ex.name;
-                          _mutateExam(
-                            (cur) => cur.copyWith(
-                              assignedExaminerName: ex.name,
-                              assignedExaminerEmail: ex.email,
-                            ),
-                            auditSection: 'access',
-                          );
-                        },
+                        onSelected: _isLockedForCurrentUser
+                            ? null
+                            : (_) {
+                                _examinerCustomCtrl.text = ex.name;
+                                _mutateExam(
+                                  (cur) => cur.copyWith(
+                                    assignedExaminerName: ex.name,
+                                    assignedExaminerEmail: ex.email,
+                                  ),
+                                  auditSection: 'access',
+                                );
+                              },
                       );
                     }).toList(),
                   ),
@@ -814,6 +834,8 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _examinerCustomCtrl,
+                  enabled: !_isLockedForCurrentUser,
+                  readOnly: _isLockedForCurrentUser,
                   textCapitalization: TextCapitalization.words,
                   decoration: InputDecoration(
                     labelText: examiners.isEmpty
@@ -847,6 +869,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
               label: c.label,
               value: access.scores[c.key] ?? c.maxMark,
               maxMark: c.maxMark,
+              enabled: !_isLockedForCurrentUser,
               onChanged: (v) {
                 _mutateExam(
                   (cur) => cur.copyWith(
@@ -866,6 +889,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
           title: 'Procedural Error Deductions (Access)',
           deductions: RubricDefinitions.accessDeductions,
           selectedKeys: access.deductions,
+          enabled: !_isLockedForCurrentUser,
           onToggle: (key, checked) {
             _mutateExam(
               (cur) {
@@ -919,12 +943,13 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
                   canalLabels: _exam.canalLabels,
                   canalScores: canalScores,
                   canalMax: 5.0,
+                  enabled: !_isLockedForCurrentUser,
                   onSelectCanal: (i) => setState(() => _selectedCanal = i),
                   onAddCanal: _addCanal,
                   onRemoveLastCanal: _exam.canalCount > 1 ? _removeLastCanal : null,
                   onRenameCanal: _renameCanal,
                 ),
-                if (_exam.canalCount > 1) ...[
+                if (!_isLockedForCurrentUser && _exam.canalCount > 1) ...[
                   const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerRight,
@@ -972,6 +997,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
               label: c.label,
               value: canalData.scores[c.key] ?? c.maxMark,
               maxMark: c.maxMark,
+              enabled: !_isLockedForCurrentUser,
               onChanged: (v) {
                 _mutateExam(
                   (cur) {
@@ -1028,6 +1054,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
           selectedKeys: _csDeductionApplyToStep && _exam.canalCount > 1
               ? cs.stepDeductions
               : canalData.deductions,
+          enabled: !_isLockedForCurrentUser,
           onToggle: (key, checked) {
             _mutateExam(
               (cur) {
@@ -1106,12 +1133,13 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
                   canalLabels: _exam.canalLabels,
                   canalScores: canalScores,
                   canalMax: maxTotal,
+                  enabled: !_isLockedForCurrentUser,
                   onSelectCanal: (i) => setState(() => _selectedCanal = i),
                   onAddCanal: _addCanal,
                   onRemoveLastCanal: _exam.canalCount > 1 ? _removeLastCanal : null,
                   onRenameCanal: _renameCanal,
                 ),
-                if (_exam.canalCount > 1) ...[
+                if (!_isLockedForCurrentUser && _exam.canalCount > 1) ...[
                   const SizedBox(height: 6),
                   Align(
                     alignment: Alignment.centerRight,
@@ -1158,7 +1186,10 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
               label: c.label,
               value: currentVal,
               maxMark: c.maxMark,
-              trailingAction: (applyToAllKey == c.key && _exam.canalCount > 1)
+              enabled: !_isLockedForCurrentUser,
+              trailingAction: (!_isLockedForCurrentUser &&
+                      applyToAllKey == c.key &&
+                      _exam.canalCount > 1)
                   ? TextButton(
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -1225,6 +1256,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
               label: c.label,
               value: inf.scores[c.key] ?? c.maxMark,
               maxMark: c.maxMark,
+              enabled: !_isLockedForCurrentUser,
               onChanged: (v) {
                 _mutateExam(
                   (cur) => cur.copyWith(
@@ -1319,6 +1351,7 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
           localPath: _exam.radiographLocalPath,
           driveUrl: _exam.radiographDriveUrl,
           needsUpload: _exam.radiographNeedsUpload,
+          readOnly: _isLockedForCurrentUser,
           onImageAttached: (path) {
             _mutateExam(
               (cur) => cur.copyWith(
@@ -1352,12 +1385,14 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
                 const SizedBox(height: 8),
                 TextField(
                   controller: _notesCtrl,
+                  enabled: !_isLockedForCurrentUser,
+                  readOnly: _isLockedForCurrentUser,
                   maxLines: 4,
                   decoration: const InputDecoration(
                     hintText: 'Clinical remarks, procedural notes, retake eligibility remarks...',
                   ),
                   onChanged: (_) {
-                    if (!_hasUnsavedChanges) {
+                    if (!_isLockedForCurrentUser && !_hasUnsavedChanges) {
                       setState(() => _hasUnsavedChanges = true);
                     }
                   },
@@ -1531,11 +1566,12 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
             ],
           ),
           actions: [
-            IconButton(
-              tooltip: 'Edit exam details',
-              icon: const Icon(Icons.edit_note),
-              onPressed: _editMetadataDialog,
-            ),
+            if (!_isLockedForCurrentUser)
+              IconButton(
+                tooltip: 'Edit exam details',
+                icon: const Icon(Icons.edit_note),
+                onPressed: _editMetadataDialog,
+              ),
             Container(
               margin: const EdgeInsets.only(right: 12),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1554,104 +1590,132 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
             ),
           ],
         ),
-        body: isTablet
-            ? Row(
-                children: [
-                  Container(
-                    width: 245,
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      border: Border(right: BorderSide(color: AppTheme.border)),
-                    ),
-                    child: ListView.builder(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: _stepTitles.length,
-                      itemBuilder: (_, idx) {
-                        final selected = idx == _activeStep;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: ListTile(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            selected: selected,
-                            selectedTileColor: AppTheme.navy.withOpacity(0.1),
-                            title: Text(
-                              _stepTitles[idx],
-                              style: TextStyle(
-                                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                                color: selected ? AppTheme.navy : const Color(0xFF334155),
-                              ),
-                            ),
-                            trailing: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: selected ? AppTheme.navy : const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                _stepScoreBadge(idx),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected ? Colors.white : AppTheme.navy,
-                                ),
-                              ),
-                            ),
-                            onTap: () => setState(() => _activeStep = idx),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: _buildActiveStepBody(true),
-                    ),
-                  ),
-                ],
-              )
-            : Column(
-                children: [
-                  Container(
-                    color: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        children: List.generate(_stepTitles.length, (idx) {
-                          final selected = idx == _activeStep;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              selected: selected,
-                              selectedColor: AppTheme.navy,
-                              label: Text(
-                                '${_stepTitles[idx]} (${_stepScoreBadge(idx)})',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected ? Colors.white : AppTheme.navy,
-                                ),
-                              ),
-                              onSelected: (_) => setState(() => _activeStep = idx),
-                            ),
-                          );
-                        }),
+        body: Column(
+          children: [
+            if (_isLockedForCurrentUser)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                color: const Color(0xFFFFFBEB),
+                child: Row(
+                  children: [
+                    const Icon(Icons.lock_outline, size: 18, color: AppTheme.warning),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Approved & Locked — Only $_approverDisplay (the approving examiner) can edit these marks.',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF92400E),
+                        ),
                       ),
                     ),
-                  ),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
-                      child: _buildActiveStepBody(false),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+            Expanded(
+              child: isTablet
+                  ? Row(
+                      children: [
+                        Container(
+                          width: 245,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            border: Border(right: BorderSide(color: AppTheme.border)),
+                          ),
+                          child: ListView.builder(
+                            padding: const EdgeInsets.all(12),
+                            itemCount: _stepTitles.length,
+                            itemBuilder: (_, idx) {
+                              final selected = idx == _activeStep;
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: ListTile(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  selected: selected,
+                                  selectedTileColor: AppTheme.navy.withOpacity(0.1),
+                                  title: Text(
+                                    _stepTitles[idx],
+                                    style: TextStyle(
+                                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                                      color: selected ? AppTheme.navy : const Color(0xFF334155),
+                                    ),
+                                  ),
+                                  trailing: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: selected ? AppTheme.navy : const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      _stepScoreBadge(idx),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: selected ? Colors.white : AppTheme.navy,
+                                      ),
+                                    ),
+                                  ),
+                                  onTap: () => setState(() => _activeStep = idx),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(20),
+                            child: _buildActiveStepBody(true),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        Container(
+                          color: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Row(
+                              children: List.generate(_stepTitles.length, (idx) {
+                                final selected = idx == _activeStep;
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    selected: selected,
+                                    selectedColor: AppTheme.navy,
+                                    label: Text(
+                                      '${_stepTitles[idx]} (${_stepScoreBadge(idx)})',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: selected ? Colors.white : AppTheme.navy,
+                                      ),
+                                    ),
+                                    onSelected: (_) => setState(() => _activeStep = idx),
+                                  ),
+                                );
+                              }),
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+                            child: _buildActiveStepBody(false),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
         bottomNavigationBar: SafeArea(
           child: Container(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -1659,53 +1723,88 @@ class _ExamGradingScreenState extends State<ExamGradingScreen> {
               color: Colors.white,
               border: Border(top: BorderSide(color: AppTheme.border)),
             ),
-            child: Row(
-              children: [
-                if (_activeStep > 0)
-                  IconButton.outlined(
-                    tooltip: 'Previous step',
-                    onPressed: () => setState(() => _activeStep--),
-                    icon: const Icon(Icons.arrow_back),
-                  ),
-                if (_activeStep > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _isSaving ? null : _saveDraft,
-                    icon: const Icon(Icons.save_outlined, size: 19),
-                    label: const Text('Save Draft'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                if (_activeStep < _stepTitles.length - 1)
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => setState(() => _activeStep++),
-                      icon: const Icon(Icons.arrow_forward, size: 19),
-                      label: Text('Next: ${_stepTitles[_activeStep + 1]}'),
-                    ),
-                  )
-                else if (canApprove)
-                  Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: AppTheme.success),
-                      onPressed: _isSaving ? null : _approveAsExaminer,
-                      icon: const Icon(Icons.verified, size: 19),
-                      label: Text(_exam.isApproved ? 'Re-Approve' : 'Approve Exam'),
-                    ),
-                  )
-                else
-                  Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: AppTheme.teal),
-                      onPressed: _isSaving ? null : _finishAndSendForApproval,
-                      icon: const Icon(Icons.send_rounded, size: 19),
-                      label: Text(
-                        _exam.isPendingApproval ? 'Resend Approval' : 'Finish & Submit',
+            child: _isLockedForCurrentUser
+                ? Row(
+                    children: [
+                      if (_activeStep > 0)
+                        OutlinedButton.icon(
+                          onPressed: () => setState(() => _activeStep--),
+                          icon: const Icon(Icons.arrow_back, size: 18),
+                          label: const Text('Previous'),
+                        ),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.lock_outline, size: 16, color: Color(0xFF64748B)),
+                            SizedBox(width: 6),
+                            Text(
+                              'Read-Only',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      if (_activeStep < _stepTitles.length - 1)
+                        FilledButton.icon(
+                          onPressed: () => setState(() => _activeStep++),
+                          icon: const Icon(Icons.arrow_forward, size: 18),
+                          label: Text('Next: ${_stepTitles[_activeStep + 1]}'),
+                        ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      if (_activeStep > 0)
+                        IconButton.outlined(
+                          tooltip: 'Previous step',
+                          onPressed: () => setState(() => _activeStep--),
+                          icon: const Icon(Icons.arrow_back),
+                        ),
+                      if (_activeStep > 0) const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _isSaving ? null : _saveDraft,
+                          icon: const Icon(Icons.save_outlined, size: 19),
+                          label: const Text('Save Draft'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (_activeStep < _stepTitles.length - 1)
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () => setState(() => _activeStep++),
+                            icon: const Icon(Icons.arrow_forward, size: 19),
+                            label: Text('Next: ${_stepTitles[_activeStep + 1]}'),
+                          ),
+                        )
+                      else if (canApprove)
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(backgroundColor: AppTheme.success),
+                            onPressed: _isSaving ? null : _approveAsExaminer,
+                            icon: const Icon(Icons.verified, size: 19),
+                            label: Text(_exam.isApproved ? 'Re-Approve' : 'Approve Exam'),
+                          ),
+                        )
+                      else
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(backgroundColor: AppTheme.teal),
+                            onPressed: _isSaving ? null : _finishAndSendForApproval,
+                            icon: const Icon(Icons.send_rounded, size: 19),
+                            label: Text(
+                              _exam.isPendingApproval ? 'Resend Approval' : 'Finish & Submit',
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
           ),
         ),
       ),
@@ -1814,12 +1913,14 @@ class _DeductionsCard extends StatelessWidget {
   final List<DeductionDef> deductions;
   final Set<String> selectedKeys;
   final void Function(String key, bool checked) onToggle;
+  final bool enabled;
 
   const _DeductionsCard({
     required this.title,
     required this.deductions,
     required this.selectedKeys,
     required this.onToggle,
+    this.enabled = true,
   });
 
   @override
@@ -1863,7 +1964,7 @@ class _DeductionsCard extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 activeColor: AppTheme.danger,
                 value: active,
-                onChanged: (v) => onToggle(d.key, v == true),
+                onChanged: enabled ? (v) => onToggle(d.key, v == true) : null,
                 title: Row(
                   children: [
                     Expanded(

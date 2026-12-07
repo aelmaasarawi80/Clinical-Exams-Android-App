@@ -11,6 +11,7 @@ class QuarterMarkSlider extends StatelessWidget {
   final double maxMark;
   final ValueChanged<double> onChanged;
   final Widget? trailingAction;
+  final bool enabled;
 
   const QuarterMarkSlider({
     super.key,
@@ -19,6 +20,7 @@ class QuarterMarkSlider extends StatelessWidget {
     required this.maxMark,
     required this.onChanged,
     this.trailingAction,
+    this.enabled = true,
   });
 
   Color _scoreColor() {
@@ -97,15 +99,18 @@ class QuarterMarkSlider extends StatelessWidget {
             children: [
               _StepButton(
                 icon: Icons.remove,
-                enabled: value > 0,
+                enabled: enabled && value > 0,
                 onTap: () => _update(value - 0.25),
               ),
               Expanded(
                 child: SliderTheme(
                   data: SliderTheme.of(context).copyWith(
                     activeTrackColor: color,
+                    disabledActiveTrackColor: color.withOpacity(0.55),
                     inactiveTrackColor: AppTheme.border,
+                    disabledInactiveTrackColor: AppTheme.border,
                     thumbColor: color,
+                    disabledThumbColor: color.withOpacity(0.75),
                     overlayColor: color.withOpacity(0.14),
                     tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 2.2),
                     activeTickMarkColor: Colors.white.withOpacity(0.85),
@@ -119,13 +124,13 @@ class QuarterMarkSlider extends StatelessWidget {
                     max: maxMark,
                     divisions: divisions > 0 ? divisions : 1,
                     label: _formatMark(value),
-                    onChanged: _update,
+                    onChanged: enabled ? _update : null,
                   ),
                 ),
               ),
               _StepButton(
                 icon: Icons.add,
-                enabled: value < maxMark,
+                enabled: enabled && value < maxMark,
                 onTap: () => _update(value + 0.25),
               ),
             ],

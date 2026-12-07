@@ -382,6 +382,21 @@ class _ExamsDashboardScreenState extends State<ExamsDashboardScreen> {
   }
 
   Future<void> _confirmDelete(RubricExam exam) async {
+    if (!exam.canBeEditedBy(widget.controller.currentStaff)) {
+      final approver = exam.approvedBy.isNotEmpty
+          ? exam.approvedBy
+          : 'the approving examiner';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.danger,
+          content: Text(
+            'Locked: approved by $approver. Only $approver can edit or delete this exam.',
+          ),
+        ),
+      );
+      return;
+    }
+
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

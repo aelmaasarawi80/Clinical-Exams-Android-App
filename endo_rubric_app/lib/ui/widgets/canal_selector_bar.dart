@@ -14,6 +14,7 @@ class CanalSelectorBar extends StatelessWidget {
   final VoidCallback onAddCanal;
   final VoidCallback? onRemoveLastCanal;
   final Future<void> Function(int canalIndex) onRenameCanal;
+  final bool enabled;
 
   const CanalSelectorBar({
     super.key,
@@ -26,6 +27,7 @@ class CanalSelectorBar extends StatelessWidget {
     required this.onAddCanal,
     this.onRemoveLastCanal,
     required this.onRenameCanal,
+    this.enabled = true,
   });
 
   @override
@@ -44,9 +46,9 @@ class CanalSelectorBar extends StatelessWidget {
                 scoreText: '${canalScores[i].toStringAsFixed(2)}/${canalMax.toStringAsFixed(0)}',
                 selected: i == selectedIndex,
                 onTap: () => onSelectCanal(i),
-                onRename: () => onRenameCanal(i),
+                onRename: enabled ? () => onRenameCanal(i) : null,
               ),
-            if (canalCount < 4)
+            if (enabled && canalCount < 4)
               ActionChip(
                 avatar: const Icon(Icons.add, size: 17, color: AppTheme.navy),
                 label: const Text('Add Canal'),
@@ -54,7 +56,7 @@ class CanalSelectorBar extends StatelessWidget {
                 side: const BorderSide(color: Color(0xFFBFDBFE)),
                 onPressed: onAddCanal,
               ),
-            if (canalCount > 1 && onRemoveLastCanal != null)
+            if (enabled && canalCount > 1 && onRemoveLastCanal != null)
               IconButton(
                 tooltip: 'Remove last canal',
                 icon: const Icon(Icons.remove_circle_outline, color: AppTheme.danger, size: 22),
@@ -64,9 +66,13 @@ class CanalSelectorBar extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          canalCount == 1
-              ? 'Single canal active • Tap edit icon on canal chip to label (e.g. MB, P, D)'
-              : 'Averaging across $canalCount canals • Tap a canal chip to grade or edit its label',
+          !enabled
+              ? (canalCount == 1
+                  ? 'Single canal recorded (read-only)'
+                  : 'Averaging across $canalCount canals • Tap a canal chip to inspect its marks')
+              : (canalCount == 1
+                  ? 'Single canal active • Tap edit icon on canal chip to label (e.g. MB, P, D)'
+                  : 'Averaging across $canalCount canals • Tap a canal chip to grade or edit its label'),
           style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
         ),
       ],
@@ -79,14 +85,14 @@ class _CanalPill extends StatelessWidget {
   final String scoreText;
   final bool selected;
   final VoidCallback onTap;
-  final VoidCallback onRename;
+  final VoidCallback? onRename;
 
   const _CanalPill({
     required this.label,
     required this.scoreText,
     required this.selected,
     required this.onTap,
-    required this.onRename,
+    this.onRename,
   });
 
   @override
@@ -135,19 +141,21 @@ class _CanalPill extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
-              InkWell(
-                onTap: onRename,
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: Icon(
-                    Icons.edit,
-                    size: 14,
-                    color: selected ? Colors.white70 : const Color(0xFF94A3B8),
+              if (onRename != null) ...[
+                const SizedBox(width: 4),
+                InkWell(
+                  onTap: onRename,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(
+                      Icons.edit,
+                      size: 14,
+                      color: selected ? Colors.white70 : const Color(0xFF94A3B8),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ),

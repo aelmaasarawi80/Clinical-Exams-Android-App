@@ -188,6 +188,18 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> saveExam(RubricExam exam, {bool triggerSync = true}) async {
+    final existing = await LocalDb.getExamById(exam.examId);
+    if (existing != null &&
+        existing.isApproved &&
+        !existing.canBeEditedBy(_currentStaff)) {
+      final approver = existing.approvedBy.isNotEmpty
+          ? existing.approvedBy
+          : 'the approving examiner';
+      throw StateError(
+        'This exam was approved by $approver and can only be edited by $approver.',
+      );
+    }
+
     final toSave = exam.copyWith(
       updatedAt: DateTime.now().toUtc().toIso8601String(),
       updatedBy: _currentStaff?.name ?? exam.updatedBy,
@@ -203,10 +215,25 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> approveExam(RubricExam exam) async {
+    if (exam.isApproved && !exam.canBeEditedBy(_currentStaff)) {
+      final approver = exam.approvedBy.isNotEmpty
+          ? exam.approvedBy
+          : 'the approving examiner';
+      throw StateError(
+        'This exam was already approved by $approver and cannot be modified by another user.',
+      );
+    }
+
     final staff = _currentStaff;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final approved = exam.copyWith(
       status: 'approved',
+      assignedExaminerName: exam.assignedExaminerName.isNotEmpty
+          ? exam.assignedExaminerName
+          : (staff?.name ?? ''),
+      assignedExaminerEmail: exam.assignedExaminerEmail.isNotEmpty
+          ? exam.assignedExaminerEmail
+          : (staff?.email ?? ''),
       approvedBy: staff?.name ?? exam.assignedExaminerName,
       approvedAt: nowIso,
       updatedAt: nowIso,
@@ -223,6 +250,18 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> deleteExam(String examId) async {
+    final existing = await LocalDb.getExamById(examId);
+    if (existing != null &&
+        existing.isApproved &&
+        !existing.canBeEditedBy(_currentStaff)) {
+      final approver = existing.approvedBy.isNotEmpty
+          ? existing.approvedBy
+          : 'the approving examiner';
+      throw StateError(
+        'This exam was approved by $approver and cannot be deleted by another user.',
+      );
+    }
+
     await LocalDb.deleteExam(examId);
     if (settings.isCloudConfigured) {
       await LocalDb.queueDelete('exam', examId);

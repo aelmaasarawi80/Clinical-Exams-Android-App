@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:endo_rubric_app/models/exam_analytics.dart';
 import 'package:endo_rubric_app/models/rubric_exam.dart';
+import 'package:endo_rubric_app/models/staff_member.dart';
+import 'package:endo_rubric_app/models/student.dart';
 
 void main() {
   group('MSA Endodontics Rubric Scoring Engine', () {
@@ -161,6 +164,155 @@ void main() {
       );
       expect(approved.isApproved, isTrue);
       expect(approved.statusLabel, 'Approved');
+    });
+  });
+
+  group('Examiner & Admin Exam Progress Analytics', () {
+    test('computes overall, per-semester, and per-course took vs not-taken counts accurately', () {
+      const roster = [
+        StudentRecord(studentId: '101', studentName: 'Ali', semester: 8, courseCode: 'RES422'),
+        StudentRecord(studentId: '102', studentName: 'Mona', semester: 8, courseCode: 'RES422'),
+        StudentRecord(studentId: '103', studentName: 'Omar', semester: 8, courseCode: 'RES422z'),
+        StudentRecord(studentId: '201', studentName: 'Sara', semester: 9, courseCode: 'RES532'),
+        StudentRecord(studentId: '202', studentName: 'Nour', semester: 9, courseCode: 'RES532'),
+      ];
+
+      final exams = [
+        // Ali took RES422 (approved)
+        RubricExam.createNew(
+          examId: 'e1',
+          studentId: '101',
+          studentName: 'Ali',
+          semester: 8,
+          courseCode: 'RES422',
+          examDate: '2026-12-07',
+        ).copyWith(status: 'approved'),
+        // Duplicate/older attempt for Ali should still count Ali once
+        RubricExam.createNew(
+          examId: 'e1-old',
+          studentId: '101',
+          studentName: 'Ali',
+          semester: 8,
+          courseCode: 'RES422',
+          examDate: '2026-12-06',
+        ).copyWith(status: 'in_progress'),
+        // Sara took RES532 (pending approval)
+        RubricExam.createNew(
+          examId: 'e2',
+          studentId: '201',
+          studentName: 'Sara',
+          semester: 9,
+          courseCode: 'RES532',
+          examDate: '2026-12-07',
+        ).copyWith(status: 'pending_approval'),
+        // Manual exam student not yet in roster (Sem 10, RES542)
+        RubricExam.createNew(
+          examId: 'e3',
+          studentId: '301',
+          studentName: 'Youssef',
+          semester: 10,
+          courseCode: 'RES542',
+          examDate: '2026-12-07',
+        ),
+      ];
+
+      final analytics = ExamDashboardAnalytics.compute(
+        students: roster,
+        exams: exams,
+      );
+
+      // Overall: 5 roster + 1 manual = 6 total; 3 took exam, 3 did not take
+      expect(analytics.overall.totalStudents, 6);
+      expect(analytics.overall.tookExamCount, 3);
+      expect(analytics.overall.didNotTakeCount, 3);
+      expect(analytics.overall.approvedCount, 1);
+      expect(analytics.overall.pendingApprovalCount, 1);
+      expect(analytics.overall.inProgressCount, 1);
+
+      // Semester 8: 3 total, 1 took (Ali), 2 did not take (Mona, Omar)
+      final sem8 = analytics.semesters.firstWhere((s) => s.semester == 8);
+      expect(sem8.summary.totalStudents, 3);
+      expect(sem8.summary.tookExamCount, 1);
+      expect(sem8.summary.didNotTakeCount, 2);
+
+      final res422 = sem8.courses.firstWhere((c) => c.title == 'RES422');
+      expect(res422.totalStudents, 2);
+      expect(res422.tookExamCount, 1);
+      expect(res422.didNotTakeCount, 1);
+
+      final res422z = sem8.courses.firstWhere((c) => c.title == 'RES422z');
+      expect(res422z.totalStudents, 1);
+      expect(res422z.tookExamCount, 0);
+      expect(res422z.didNotTakeCount, 1);
+
+      // Semester 9: 2 total, 1 took (Sara), 1 did not take (Nour)
+      final sem9 = analytics.semesters.firstWhere((s) => s.semester == 9);
+      expect(sem9.summary.totalStudents, 2);
+      expect(sem9.summary.tookExamCount, 1);
+      expect(sem9.summary.didNotTakeCount, 1);
+
+      // Semester 10: 1 manual entry -> 1 total, 1 took, 0 did not take
+      final sem10 = analytics.semesters.firstWhere((s) => s.semester == 10);
+      expect(sem10.summary.totalStudents, 1);
+      expect(sem10.summary.tookExamCount, 1);
+      expect(sem10.summary.didNotTakeCount, 0);
+    });
+  });
+
+  group('Approved Exam Edit Lock', () {
+    test('unapproved exams are editable by any staff; approved exams only by the approving examiner', () {
+      const assistant = StaffMember(
+        staffId: 'S1',
+        name: 'Dr. Salma',
+        email: 'salma@msa.edu.eg',
+        role: 'assistant',
+      );
+      const examinerA = StaffMember(
+        staffId: 'S2',
+        name: 'Dr. Tarek',
+        email: 'tarek@msa.edu.eg',
+        role: 'examiner',
+      );
+      const examinerB = StaffMember(
+        staffId: 'S3',
+        name: 'Dr. Hany',
+        email: 'hany@msa.edu.eg',
+        role: 'examiner',
+      );
+      const admin = StaffMember(
+        staffId: 'S4',
+        name: 'Course Coordinator',
+        email: 'admin@msa.edu.eg',
+        role: 'admin',
+      );
+
+      final draft = RubricExam.createNew(
+        examId: 'lock-1',
+        studentId: '20220500',
+        studentName: 'Lock Test Student',
+        semester: 9,
+        examDate: '2026-12-07',
+      );
+
+      // Before approval: everyone can edit
+      expect(draft.canBeEditedBy(assistant), isTrue);
+      expect(draft.canBeEditedBy(examinerA), isTrue);
+      expect(draft.canBeEditedBy(examinerB), isTrue);
+
+      // After approval by Dr. Tarek: ONLY Dr. Tarek can edit
+      final approved = draft.copyWith(
+        status: 'approved',
+        assignedExaminerName: 'Dr. Tarek',
+        assignedExaminerEmail: 'tarek@msa.edu.eg',
+        approvedBy: 'Dr. Tarek',
+        approvedAt: '2026-12-07T10:00:00Z',
+      );
+
+      expect(approved.canBeEditedBy(examinerA), isTrue);
+      expect(approved.canBeEditedBy(examinerB), isFalse);
+      expect(approved.canBeEditedBy(assistant), isFalse);
+      expect(approved.canBeEditedBy(admin), isFalse);
+      expect(approved.canBeEditedBy(null), isFalse);
     });
   });
 }

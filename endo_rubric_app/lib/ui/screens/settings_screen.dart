@@ -75,6 +75,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _savePresets() async {
+    if (widget.controller.currentStaff?.isAdmin != true) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppTheme.danger,
+            content: Text('Only Admin / Coordinator can modify course codes and clinic rooms.'),
+          ),
+        );
+      }
+      return;
+    }
+
     List<String> splitClean(String raw) =>
         raw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
 
@@ -334,67 +346,117 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 14),
 
-              // Course Codes & Clinics Presets
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
+              // Course Codes & Clinics Presets (Admin Only)
+              Builder(
+                builder: (_) {
+                  final isAdmin = staff?.isAdmin == true;
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.tune, color: AppTheme.navy),
-                          SizedBox(width: 8),
-                          Text(
-                            'Course Codes & Clinic Presets',
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                          Row(
+                            children: [
+                              const Icon(Icons.tune, color: AppTheme.navy),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Course Codes & Clinic Rooms',
+                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                                ),
+                              ),
+                              if (!isAdmin)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: AppTheme.border),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.lock_outline,
+                                        size: 14,
+                                        color: Color(0xFF475569),
+                                      ),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'Admin Only',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF475569),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
                           ),
+                          const SizedBox(height: 6),
+                          Text(
+                            isAdmin
+                                ? 'Separate multiple values with commas.'
+                                : 'Only Admin / Coordinator accounts can edit course codes and clinic rooms.',
+                            style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _sem8CodesCtrl,
+                            enabled: isAdmin,
+                            readOnly: !isAdmin,
+                            decoration: const InputDecoration(
+                              labelText: 'Semester 8 Course Codes',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _sem9CodesCtrl,
+                            enabled: isAdmin,
+                            readOnly: !isAdmin,
+                            decoration: const InputDecoration(
+                              labelText: 'Semester 9 Course Codes',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _sem10CodesCtrl,
+                            enabled: isAdmin,
+                            readOnly: !isAdmin,
+                            decoration: const InputDecoration(
+                              labelText: 'Semester 10 Course Codes',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _clinicsCtrl,
+                            enabled: isAdmin,
+                            readOnly: !isAdmin,
+                            decoration: const InputDecoration(
+                              labelText: 'Clinic Rooms / Presets',
+                            ),
+                          ),
+                          if (isAdmin) ...[
+                            const SizedBox(height: 12),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: FilledButton.tonal(
+                                onPressed: _savePresets,
+                                child: const Text('Save Presets'),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Separate multiple values with commas.',
-                        style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _sem8CodesCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Semester 8 Course Codes',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _sem9CodesCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Semester 9 Course Codes',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _sem10CodesCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Semester 10 Course Codes',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _clinicsCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Clinic Presets',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: FilledButton.tonal(
-                          onPressed: _savePresets,
-                          child: const Text('Save Presets'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                },
               ),
               const SizedBox(height: 14),
 

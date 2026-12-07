@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'staff_member.dart';
+
 /// Rubric definition matching MSA University Endodontics Clinical Grading Rubric.
 class CriterionDef {
   final String key;
@@ -655,6 +657,35 @@ class RubricExam {
   bool get isPendingApproval => status == 'pending_approval';
   bool get isApproved => status == 'approved' || status == 'completed';
   bool get isCompleted => isApproved;
+
+  /// Once an exam is approved by an examiner, ONLY that same examiner can edit
+  /// or modify its marks. Unapproved exams remain editable by clinic staff.
+  bool canBeEditedBy(StaffMember? staff) {
+    if (!isApproved) return true;
+    if (staff == null) return false;
+
+    final myName = staff.name.trim().toLowerCase();
+    final myEmail = staff.email.trim().toLowerCase();
+    final approverName = approvedBy.trim().toLowerCase();
+    final assignedName = assignedExaminerName.trim().toLowerCase();
+    final assignedEmail = assignedExaminerEmail.trim().toLowerCase();
+
+    if (approverName.isNotEmpty) {
+      if (myName.isNotEmpty && myName == approverName) return true;
+      if (assignedName.isNotEmpty &&
+          approverName == assignedName &&
+          assignedEmail.isNotEmpty &&
+          myEmail == assignedEmail) {
+        return true;
+      }
+      return false;
+    }
+
+    // Fallback for legacy 'completed' records created before approvedBy was tracked
+    if (assignedEmail.isNotEmpty && myEmail == assignedEmail) return true;
+    if (assignedName.isNotEmpty && myName == assignedName) return true;
+    return false;
+  }
 
   String get statusLabel {
     if (isApproved) return 'Approved';
