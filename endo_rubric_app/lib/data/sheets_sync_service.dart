@@ -62,7 +62,6 @@ class SheetsSyncService {
         final streamed = await client.send(request).timeout(_timeout);
         response = await http.Response.fromStream(streamed);
 
-        // Google Apps Script Web Apps reply to POST /exec with 302 -> script.googleusercontent.com
         int redirects = 0;
         while ((response.statusCode == 301 ||
                 response.statusCode == 302 ||
@@ -152,8 +151,12 @@ class SheetsSyncService {
     );
   }
 
-  Future<({List<StudentRecord> students, List<Map<String, dynamic>> rawExams})>
-      pullAll({
+  Future<
+      ({
+        List<StaffMember> staff,
+        List<StudentRecord> students,
+        List<Map<String, dynamic>> rawExams,
+      })> pullAll({
     required String scriptUrl,
     required String apiSecret,
   }) async {
@@ -162,6 +165,11 @@ class SheetsSyncService {
       apiSecret: apiSecret,
       action: 'pull_all',
     );
+
+    final staff = ((res['staff'] as List?) ?? [])
+        .whereType<Map>()
+        .map((m) => StaffMember.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
 
     final students = ((res['students'] as List?) ?? [])
         .whereType<Map>()
@@ -173,7 +181,7 @@ class SheetsSyncService {
         .map((m) => Map<String, dynamic>.from(m))
         .toList();
 
-    return (students: students, rawExams: rawExams);
+    return (staff: staff, students: students, rawExams: rawExams);
   }
 
   Future<void> syncStudents({
@@ -199,6 +207,33 @@ class SheetsSyncService {
       apiSecret: apiSecret,
       action: 'upsert_exam',
       extra: {'exam': exam.toSheetsApiMap()},
+    );
+  }
+
+  Future<void> deleteExam({
+    required String scriptUrl,
+    required String apiSecret,
+    required String examId,
+  }) async {
+    await _postAction(
+      scriptUrl: scriptUrl,
+      apiSecret: apiSecret,
+      action: 'delete_exam',
+      extra: {'exam_id': examId},
+    );
+  }
+
+  Future<void> deleteStudent({
+    required String scriptUrl,
+    required String apiSecret,
+    required String studentId,
+    required int semester,
+  }) async {
+    await _postAction(
+      scriptUrl: scriptUrl,
+      apiSecret: apiSecret,
+      action: 'delete_student',
+      extra: {'student_id': studentId, 'semester': semester},
     );
   }
 

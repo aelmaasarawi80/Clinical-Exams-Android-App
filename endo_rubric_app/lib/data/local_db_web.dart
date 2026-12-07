@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/rubric_exam.dart';
+import '../models/staff_member.dart';
 import '../models/student.dart';
 
 /// Browser-backed local persistence for Flutter Web / iPhone & iPad Safari PWA.
 class LocalDb {
+  static const _kPendingDeletes = 'msa_web_pending_deletes_v1';
+  static const _kStaffDirectory = 'msa_web_staff_directory_v1';
   static const _kStudents = 'msa_web_students_v1';
   static const _kExams = 'msa_web_exams_v1';
 
@@ -32,6 +35,79 @@ class LocalDb {
   ) async {
     final prefs = await _prefs;
     await prefs.setString(key, jsonEncode(data));
+  }
+
+  // ---- Pending Deletes Queue ----
+
+  static String _deleteKey(String entityType, String entityKey) =>
+      '$entityType::$entityKey';
+
+  static Future<void> queueDelete(String entityType, String entityKey) async {
+    final map = await _readMap(_kPendingDeletes);
+    map[_deleteKey(entityType, entityKey)] = {
+      'entity_type': entityType,
+      'entity_key': entityKey,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    await _writeMap(_kPendingDeletes, map);
+  }
+
+  static Future<List<({String entityType, String entityKey})>>
+      getPendingDeletes() async {
+    final map = await _readMap(_kPendingDeletes);
+    final rows = map.values.toList()
+      ..sort(
+        (a, b) => (a['created_at'] ?? '')
+            .toString()
+            .compareTo((b['created_at'] ?? '').toString()),
+      );
+    return rows
+        .map(
+          (r) => (
+            entityType: (r['entity_type'] ?? '').toString(),
+            entityKey: (r['entity_key'] ?? '').toString(),
+          ),
+        )
+        .toList();
+  }
+
+  static Future<Set<String>> getPendingDeleteKeys(String entityType) async {
+    final map = await _readMap(_kPendingDeletes);
+    return map.values
+        .where((r) => (r['entity_type'] ?? '').toString() == entityType)
+        .map((r) => (r['entity_key'] ?? '').toString())
+        .toSet();
+  }
+
+  static Future<void> clearPendingDelete(
+    String entityType,
+    String entityKey,
+  ) async {
+    final map = await _readMap(_kPendingDeletes);
+    map.remove(_deleteKey(entityType, entityKey));
+    await _writeMap(_kPendingDeletes, map);
+  }
+
+  // ---- Staff Directory ----
+
+  static Future<List<StaffMember>> getStaffDirectory() async {
+    final map = await _readMap(_kStaffDirectory);
+    final list = map.values.map((r) => StaffMember.fromJson(r)).toList();
+    list.sort((a, b) {
+      final r = a.role.compareTo(b.role);
+      if (r != 0) return r;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return list;
+  }
+
+  static Future<void> replaceStaffDirectory(List<StaffMember> staff) async {
+    final map = <String, Map<String, dynamic>>{};
+    for (final s in staff) {
+      if (s.email.trim().isEmpty) continue;
+      map[s.email.trim().toLowerCase()] = s.toDbMap();
+    }
+    await _writeMap(_kStaffDirectory, map);
   }
 
   // ---- Students ----

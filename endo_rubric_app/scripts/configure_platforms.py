@@ -191,13 +191,27 @@ def patch_web_pwa() -> None:
         print("web/ directory not found; skipping Web PWA patch.")
         return
 
-    # 1. Generate MSA Navy & Gold icons for iPhone/iPad Home Screen + favicon
+    # 1. Use official MSA Dentistry app icon if present; fallback to generated badge
     icons_dir = web_dir / "icons"
-    _write_msa_icon_png(icons_dir / "Icon-192.png", 192)
-    _write_msa_icon_png(icons_dir / "Icon-512.png", 512)
-    _write_msa_icon_png(icons_dir / "Icon-maskable-192.png", 192)
-    _write_msa_icon_png(icons_dir / "Icon-maskable-512.png", 512)
-    _write_msa_icon_png(web_dir / "favicon.png", 64)
+    icons_dir.mkdir(parents=True, exist_ok=True)
+    source_icon = ROOT / "assets" / "icon" / "app_icon.png"
+    if source_icon.exists():
+        icon_bytes = source_icon.read_bytes()
+        for name in (
+            "Icon-192.png",
+            "Icon-512.png",
+            "Icon-maskable-192.png",
+            "Icon-maskable-512.png",
+        ):
+            (icons_dir / name).write_bytes(icon_bytes)
+        (web_dir / "favicon.png").write_bytes(icon_bytes)
+        print(f"Copied official MSA app icon from {source_icon} into web PWA icons")
+    else:
+        _write_msa_icon_png(icons_dir / "Icon-192.png", 192)
+        _write_msa_icon_png(icons_dir / "Icon-512.png", 512)
+        _write_msa_icon_png(icons_dir / "Icon-maskable-192.png", 192)
+        _write_msa_icon_png(icons_dir / "Icon-maskable-512.png", 512)
+        _write_msa_icon_png(web_dir / "favicon.png", 64)
 
     # 2. Write clean PWA manifest.json
     manifest_data = {
