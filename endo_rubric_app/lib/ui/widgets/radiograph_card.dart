@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -30,43 +30,33 @@ class RadiographCard extends StatefulWidget {
 }
 
 class _RadiographCardState extends State<RadiographCard> {
-  File? _resolvedFile;
+  Uint8List? _imageBytes;
 
   @override
   void initState() {
     super.initState();
-    _resolveLocalFile();
+    _loadLocalImage();
   }
 
   @override
   void didUpdateWidget(covariant RadiographCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.localPath != widget.localPath) {
-      _resolveLocalFile();
+      _loadLocalImage();
     }
   }
 
-  Future<void> _resolveLocalFile() async {
+  Future<void> _loadLocalImage() async {
     if (widget.localPath.isEmpty) {
-      if (mounted && _resolvedFile != null) {
-        setState(() => _resolvedFile = null);
+      if (mounted && _imageBytes != null) {
+        setState(() => _imageBytes = null);
       }
       return;
     }
 
-    // Fast synchronous check first to avoid flicker when path is unchanged.
-    final direct = File(widget.localPath);
-    if (direct.existsSync()) {
-      if (mounted && _resolvedFile?.path != direct.path) {
-        setState(() => _resolvedFile = direct);
-      }
-      return;
-    }
-
-    // Fallback for iOS when app container UUID changes after re-signing/updates.
-    final resolved = await RadiographStorage.resolveFile(widget.localPath);
+    final bytes = await RadiographStorage.readBytes(widget.localPath);
     if (mounted) {
-      setState(() => _resolvedFile = resolved);
+      setState(() => _imageBytes = bytes);
     }
   }
 
@@ -95,7 +85,14 @@ class _RadiographCardState extends State<RadiographCard> {
     }
   }
 
-  void _openFullscreen(BuildContext context, File localFile) {
+  Future<void> _handleRemove() async {
+    if (widget.localPath.isNotEmpty) {
+      await RadiographStorage.removeStored(widget.localPath);
+    }
+    widget.onImageRemoved();
+  }
+
+  void _openFullscreen(BuildContext context, Uint8List bytes) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => Scaffold(
@@ -109,7 +106,7 @@ class _RadiographCardState extends State<RadiographCard> {
             child: InteractiveViewer(
               minScale: 0.7,
               maxScale: 5.0,
-              child: Image.file(localFile, fit: BoxFit.contain),
+              child: Image.memory(bytes, fit: BoxFit.contain),
             ),
           ),
         ),
@@ -119,8 +116,8 @@ class _RadiographCardState extends State<RadiographCard> {
 
   @override
   Widget build(BuildContext context) {
-    final localFile = _resolvedFile;
-    final hasLocalFile = localFile != null && localFile.existsSync();
+    final bytes = _imageBytes;
+    final hasLocalImage = bytes != null && bytes.isNotEmpty;
     final hasDrive = widget.driveUrl.isNotEmpty;
 
     return Card(
@@ -158,15 +155,15 @@ class _RadiographCardState extends State<RadiographCard> {
               ],
             ),
             const SizedBox(height: 14),
-            if (hasLocalFile) ...[
+            if (hasLocalImage) ...[
               GestureDetector(
-                onTap: () => _openFullscreen(context, localFile),
+                onTap: () => _openFullscreen(context, bytes),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Stack(
                     children: [
-                      Image.file(
-                        localFile,
+                      Image.memory(
+                        bytes,
                         width: double.infinity,
                         height: 220,
                         fit: BoxFit.cover,
@@ -199,7 +196,7 @@ class _RadiographCardState extends State<RadiographCard> {
               ),
               const SizedBox(height: 10),
             ],
-            if (hasDrive || hasLocalFile)
+            if (hasDrive || hasLocalImage)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Row(
@@ -230,9 +227,9 @@ class _RadiographCardState extends State<RadiographCard> {
                         ),
                       ),
                     ),
-                    if (hasLocalFile || hasDrive)
+                    if (hasLocalImage || hasDrive)
                       TextButton.icon(
-                        onPressed: widget.onImageRemoved,
+                        onPressed: _handleRemove,
                         icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.danger),
                         label: const Text('Remove', style: TextStyle(color: AppTheme.danger)),
                       ),
@@ -245,7 +242,7 @@ class _RadiographCardState extends State<RadiographCard> {
                   child: FilledButton.icon(
                     onPressed: () => _pickImage(context, ImageSource.camera),
                     icon: const Icon(Icons.camera_alt_outlined),
-                    label: Text(hasLocalFile || hasDrive ? 'Retake Photo' : 'Take Photo'),
+                    label: Text(hasLocalImage || hasDrive ? 'Retake Photo' : 'Take Photo'),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -253,7 +250,7 @@ class _RadiographCardState extends State<RadiographCard> {
                   child: OutlinedButton.icon(
                     onPressed: () => _pickImage(context, ImageSource.gallery),
                     icon: const Icon(Icons.photo_library_outlined),
-                    label: Text(hasLocalFile || hasDrive ? 'Replace File' : 'From Gallery'),
+                    label: Text(hasLocalImage || hasDrive ? 'Replace File' : 'From Gallery'),
                   ),
                 ),
               ],

@@ -44,7 +44,19 @@ Paperless clinical exam grading system built directly from `Clinical Grading Rub
 3. Your installable APK will be at:
    `endo_rubric_app\build\app\outputs\flutter-apk\app-release.apk`
 
-## Building & Installing the iOS App (iPhone & iPad from Windows)
+## Installing on iPhone & iPad (Zero Apple IDs — Recommended)
+
+The easiest way to share the app with all faculty on iPhones and iPads (no Apple IDs, no passwords, no USB cables, no 7-day expiration) is the **installable Web App (PWA)** hosted free on **GitHub Pages**:
+
+1. In your GitHub repo, open **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
+2. Push to `main` (or run **Actions → Deploy MSA Endodontics Web App (iPhone & iPad PWA)**).
+3. Send staff your live GitHub Pages link (e.g. `https://<username>.github.io/<repo-name>/`).
+4. On any **iPhone or iPad**:
+   - Open the link in **Safari**.
+   - Tap the **Share** button (square with up arrow) → **Add to Home Screen** → **Add**.
+   - Launch **MSA Endo** from the Home Screen! It opens full-screen, uses the iPhone camera/gallery for radiographs, saves drafts locally, exports `.xlsx`/`.csv`, and syncs live with the exact same Google Sheets & Google Drive backend as Android.
+
+## Optional: Building an Unsigned Native iOS `.ipa` (Sideloadly / TestFlight)
 
 No Mac is required — GitHub Actions builds the unsigned iOS `.ipa` on a cloud macOS runner, and you install it onto your iPhone/iPad from Windows using **Sideloadly** (free Apple ID).
 

@@ -1,0 +1,73 @@
+name: Deploy MSA Endodontics Web App (iPhone & iPad PWA)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.2'
+          channel: 'stable'
+          cache: true
+
+      - name: Ensure Web platform files exist
+        working-directory: endo_rubric_app
+        run: |
+          if [ ! -f web/index.html ]; then
+            flutter create --org eg.edu.msa.endo --project-name endo_rubric_app --platforms=web .
+          fi
+
+      - name: Configure PWA manifest, Safari meta tags, and MSA icons
+        working-directory: endo_rubric_app
+        run: |
+          python3 scripts/configure_platforms.py
+
+      - name: Install Dart dependencies
+        working-directory: endo_rubric_app
+        run: flutter pub get
+
+      - name: Run unit tests
+        working-directory: endo_rubric_app
+        run: flutter test
+
+      - name: Build Flutter Web PWA for GitHub Pages
+        working-directory: endo_rubric_app
+        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: endo_rubric_app/build/web
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build-web
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
